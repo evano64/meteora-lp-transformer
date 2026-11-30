@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>METEORA // DATASET PIPELINE</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <canvas id="bg"></canvas>
+  <div class="grid-overlay"></div>
+  <div class="scanline"></div>
+  <div class="vignette"></div>
+
+  <header class="topbar glass">
+    <div class="brand">
+      <div class="logo">◈</div>
+      <div>
+        <h1>METEORA <span class="slash">//</span> DATASET PIPELINE</h1>
+        <p class="sub">HYPRLAND TELEMETRY · 69 EPOCHS · 3454 POOLS · 33 KEYS</p>
+      </div>
+    </div>
+    <div class="top-right">
+      <div class="pill" id="live-pill"><span class="led" id="live-led"></span><span id="live-text">LIVE</span></div>
+      <div class="clock" id="clock">--:--:--</div>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="ring glass">
+        <svg viewBox="0 0 220 220">
+          <defs>
+            <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#00f0ff" />
+              <stop offset="45%" stop-color="#8b5cff" />
+              <stop offset="100%" stop-color="#ff2d95" />
+            </linearGradient>
+          </defs>
+          <circle class="ring-bg" cx="110" cy="110" r="92" />
+          <circle class="ring-fg" id="ring" cx="110" cy="110" r="92" />
+          <circle class="ring-bg2" cx="110" cy="110" r="72" />
+          <circle class="ring-fg2" id="ring2" cx="110" cy="110" r="72" />
+        </svg>
+        <div class="ring-label">
+          <div><span class="big" id="pct">0.0</span><span class="unit">%</span></div>
+          <div class="small">DATASET FILLED</div>
+          <div class="small epoch-live" id="epoch-live">EPOCH —</div>
+        </div>
+      </div>
+
+      <div class="stats">
+        <div class="stat glass">
+          <span class="k">SLOTS SCANNED</span>
+          <span class="v" id="slots">0</span>
+          <span class="d" id="slots-total">/ 29 808 000</span>
+        </div>
+        <div class="stat glass">
+          <span class="k">EVENTS DECODED</span>
+          <span class="v" id="events">0</span>
+          <span class="d">pool-level</span>
+        </div>
+        <div class="stat glass">
+          <span class="k">THROUGHPUT</span>
+          <span class="v" id="rate">0</span>
+          <span class="d">slots / s</span>
+        </div>
+        <div class="stat glass">
+          <span class="k">ETA</span>
+          <span class="v" id="eta">--</span>
+          <span class="d">hours</span>
+        </div>
+        <div class="stat glass">
+          <span class="k">SYNCED EPOCHS</span>
+          <span class="v" id="synced">0</span>
+          <span class="d">/ 69</span>
+        </div>
+        <div class="stat glass">
+          <span class="k">ERRORS</span>
+          <span class="v" id="errors">0</span>
+          <span class="d">strict</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="pipeline glass">
+      <div class="section-head">
+        <span class="section-title">DATA FLOW</span>
+        <span class="section-sub" id="pipe-sub">VPS → COMPRESS → SYNC → HDD</span>
+      </div>
+      <div class="flow-wrap">
+        <svg class="flow" viewBox="0 0 1200 70" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="flowGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#00f0ff" />
+              <stop offset="50%" stop-color="#8b5cff" />
+              <stop offset="100%" stop-color="#ff2d95" />
+            </linearGradient>
+          </defs>
+          <path class="flow-path" id="p1" d="M 30 35 C 180 35, 180 35, 330 35" />
+          <path class="flow-path" id="p2" d="M 330 35 C 480 35, 480 35, 630 35" />
+          <path class="flow-path" id="p3" d="M 630 35 C 780 35, 780 35, 930 35" />
+          <path class="flow-path" id="p4" d="M 930 35 C 1040 35, 1040 35, 1170 35" />
+          <circle class="flow-dot" r="4"><animateMotion dur="2.8s" repeatCount="indefinite"><mpath href="#p1" /></animateMotion></circle>
+          <circle class="flow-dot d2" r="4"><animateMotion dur="2.8s" begin="0.7s" repeatCount="indefinite"><mpath href="#p2" /></animateMotion></circle>
+          <circle class="flow-dot d3" r="4"><animateMotion dur="2.8s" begin="1.4s" repeatCount="indefinite"><mpath href="#p3" /></animateMotion></circle>
+          <circle class="flow-dot d4" r="4"><animateMotion dur="2.8s" begin="2.1s" repeatCount="indefinite"><mpath href="#p4" /></animateMotion></circle>
+        </svg>
+        <div class="flow-labels">
+          <span>12 VPS</span><span>GZIP</span><span>RSYNC</span><span>HDD 3.6 TB</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="vps-section">
+      <div class="section-head">
+        <span class="section-title">FLEET</span>
+        <span class="section-sub" id="fleet-sub">—</span>
+      </div>
+      <div class="vps-grid" id="vps-grid"></div>
+    </section>
+
+    <section class="lower">
+      <div class="epochs glass">
+        <div class="section-head">
+          <span class="section-title">EPOCH MATRIX</span>
+          <span class="section-sub" id="epoch-sub">695 → 763</span>
+        </div>
+        <div class="epoch-grid" id="epoch-grid"></div>
+        <div class="legend">
+          <span><i class="lg pending"></i>pending</span>
+          <span><i class="lg running"></i>running</span>
+          <span><i class="lg done"></i>done</span>
+          <span><i class="lg synced"></i>synced</span>
+          <span><i class="lg error"></i>error</span>
+        </div>
+      </div>
+
+      <div class="side">
+        <div class="keys glass">
+          <div class="section-head">
+            <span class="section-title">KEY POOL</span>
+            <span class="section-sub" id="key-sub">—</span>
+          </div>
+          <div class="key-grid" id="key-grid"></div>
+        </div>
+
+        <div class="hdd glass">
+          <div class="section-head">
+            <span class="section-title">HDD // EVENT SHARDS</span>
+            <span class="section-sub" id="hdd-sub">—</span>
+          </div>
+          <div class="tank">
+            <div class="liquid" id="liquid"><div class="wave"></div></div>
+            <div class="tank-lines"></div>
+          </div>
+          <div class="tank-meta"><span id="hdd-gb">0 GB</span><span>/ 25 GB</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="feed glass">
+      <div class="section-head">
+        <span class="section-title">ACTIVITY</span>
+        <span class="section-sub">last fleet updates</span>
+      </div>
+      <div class="feed-body" id="feed"></div>
+    </section>
+  </main>
+
+  <footer>
+    <span id="updated">—</span>
+    <span class="dot">·</span>
+    <span>HYPRLAND TELEMETRY v1</span>
+    <span class="dot">·</span>
+    <span>127.0.0.1:8080</span>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

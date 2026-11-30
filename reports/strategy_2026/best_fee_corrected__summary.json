@@ -1,0 +1,1036 @@
+{
+ "model": "PPO fee-corrected pass1 + execution partial->total (95f, 846623 params)",
+ "checkpoint": "runs/best_fee_corrected/model.pt",
+ "selector": "runs/best_fee_corrected/selector_ensemble_5m.pt",
+ "selector_time": "runs/best_fee_corrected/selector_ensemble_5m_time.pt",
+ "initial_bc": "runs/fidelity/model.pt",
+ "params": 846623,
+ "features": 95,
+ "width_mask": 7,
+ "execution_rule": "new opens centered if both inventories >1%, else available side; withdraw_partial -> withdraw_total",
+ "execution_test_5319": {
+  "ok": 5319,
+  "skipped": 0,
+  "mean_pool_day_pct": 4.17,
+  "median_pool_day_pct": -0.00086,
+  "pct_positive": 43.28,
+  "cvar_5_pct": -20.42,
+  "repositions_mean": 6.65,
+  "old_partial_total": {
+   "mean_pool_day_pct": 4.056,
+   "median_pool_day_pct": -0.01669,
+   "pct_positive": 38.97,
+   "cvar_5_pct": -19.82,
+   "repositions_mean": 10.27
+  }
+ },
+ "selector_v2": {
+  "labels": "PPO no-partial net clipped to [-0.5, 2.0]",
+  "train_pool_days": 26255,
+  "test_pool_days": 5319,
+  "days": 118,
+  "pools_per_day": 45.1,
+  "production_same_day_partial_total": {
+   "top3_eq_tp2_sl-0.5": {
+    "mean_pct": 1.104,
+    "median_pct": 1.167,
+    "pct_1_2": 62.7,
+    "pct_0_3": 87.3,
+    "pct_positive": 87.3,
+    "cvar_5_pct": -0.12,
+    "max_dd_pct": 0.23
+   },
+   "top5_eq_tp2_sl-0.5": {
+    "mean_pct": 0.987,
+    "median_pct": 1.043,
+    "pct_1_2": 56.8,
+    "pct_0_3": 87.3,
+    "pct_positive": 86.4,
+    "cvar_5_pct": -0.1,
+    "max_dd_pct": 0.25
+   },
+   "top10_eq_tp2_sl-0.5": {
+    "mean_pct": 0.805,
+    "median_pct": 0.831,
+    "pct_1_2": 34.7,
+    "pct_0_3": 89.8,
+    "pct_positive": 89.8,
+    "cvar_5_pct": -0.06,
+    "max_dd_pct": 0.23
+   }
+  },
+  "production_late_partial_total": {
+   "top3_eq_tp2_sl-0.5": {
+    "mean_pct": 0.86,
+    "median_pct": 0.942,
+    "pct_1_2": 47.2,
+    "pct_0_3": 80.6,
+    "pct_positive": 80.6,
+    "cvar_5_pct": -0.14,
+    "max_dd_pct": 0.23
+   },
+   "top5_eq_tp2_sl-0.5": {
+    "mean_pct": 0.78,
+    "median_pct": 0.732,
+    "pct_1_2": 38.9,
+    "pct_0_3": 83.3,
+    "pct_positive": 80.6,
+    "cvar_5_pct": -0.18,
+    "max_dd_pct": 0.25
+   },
+   "top10_eq_tp2_sl-0.5": {
+    "mean_pct": 0.572,
+    "median_pct": 0.577,
+    "pct_1_2": 13.9,
+    "pct_0_3": 86.1,
+    "pct_positive": 86.1,
+    "cvar_5_pct": -0.11,
+    "max_dd_pct": 0.23
+   }
+  },
+  "strict_out_of_time_partial_total": {
+   "top3_eq_tp2_sl-0.5": {
+    "mean_pct": 0.808,
+    "median_pct": 0.883,
+    "pct_1_2": 41.7,
+    "pct_0_3": 80.6,
+    "pct_positive": 80.6,
+    "cvar_5_pct": -0.22,
+    "max_dd_pct": 0.38
+   },
+   "top5_eq_tp2_sl-0.5": {
+    "mean_pct": 0.744,
+    "median_pct": 0.764,
+    "pct_1_2": 30.6,
+    "pct_0_3": 86.1,
+    "pct_positive": 83.3,
+    "cvar_5_pct": -0.13,
+    "max_dd_pct": 0.25
+   },
+   "top10_eq_tp2_sl-0.5": {
+    "mean_pct": 0.559,
+    "median_pct": 0.554,
+    "pct_1_2": 16.7,
+    "pct_0_3": 86.1,
+    "pct_positive": 86.1,
+    "cvar_5_pct": -0.1,
+    "max_dd_pct": 0.21
+   }
+  },
+  "method": "TP/SL par pool + execution center new opens + partial->total",
+  "previous_top15_partial_total": {
+   "mean_pct": 0.366,
+   "median_pct": 0.345,
+   "pct_1_2": 0.8,
+   "pct_0_3": 89.0,
+   "pct_positive": 89.0,
+   "cvar_5_pct": -0.06,
+   "max_dd_pct": 0.17
+  },
+  "previous_top15_average_clipped": {
+   "mean_pct": 0.905,
+   "median_pct": 0.905,
+   "pct_1_2": 49.2,
+   "pct_0_3": 71.2,
+   "pct_positive": 71.2,
+   "cvar_5_pct": -0.5,
+   "max_dd_pct": 1.8
+  },
+  "production_same_day": {
+   "top3_eq_tp2_sl-0.5": {
+    "mean_pct": 1.139,
+    "median_pct": 1.236,
+    "pct_1_2": 63.6,
+    "pct_0_3": 86.4,
+    "pct_positive": 86.4,
+    "cvar_5_pct": -0.12,
+    "max_dd_pct": 0.19
+   },
+   "top5_eq_tp2_sl-0.5": {
+    "mean_pct": 1.018,
+    "median_pct": 1.138,
+    "pct_1_2": 61.0,
+    "pct_0_3": 88.1,
+    "pct_positive": 87.3,
+    "cvar_5_pct": -0.1,
+    "max_dd_pct": 0.29
+   },
+   "top10_eq_tp2_sl-0.5": {
+    "mean_pct": 0.827,
+    "median_pct": 0.856,
+    "pct_1_2": 41.5,
+    "pct_0_3": 89.8,
+    "pct_positive": 89.8,
+    "cvar_5_pct": -0.04,
+    "max_dd_pct": 0.13
+   }
+  },
+  "production_late": {
+   "top3_eq_tp2_sl-0.5": {
+    "mean_pct": 0.889,
+    "median_pct": 0.85,
+    "pct_1_2": 44.4,
+    "pct_0_3": 80.6,
+    "pct_positive": 80.6,
+    "cvar_5_pct": -0.16,
+    "max_dd_pct": 0.19
+   },
+   "top5_eq_tp2_sl-0.5": {
+    "mean_pct": 0.837,
+    "median_pct": 0.912,
+    "pct_1_2": 44.4,
+    "pct_0_3": 86.1,
+    "pct_positive": 83.3,
+    "cvar_5_pct": -0.09,
+    "max_dd_pct": 0.18
+   },
+   "top10_eq_tp2_sl-0.5": {
+    "mean_pct": 0.616,
+    "median_pct": 0.659,
+    "pct_1_2": 22.2,
+    "pct_0_3": 88.9,
+    "pct_positive": 88.9,
+    "cvar_5_pct": -0.0,
+    "max_dd_pct": 0.0
+   }
+  },
+  "strict_out_of_time": {
+   "top3_eq_tp2_sl-0.5": {
+    "mean_pct": 0.878,
+    "median_pct": 0.883,
+    "pct_1_2": 41.7,
+    "pct_0_3": 80.6,
+    "pct_positive": 80.6,
+    "cvar_5_pct": -0.16,
+    "max_dd_pct": 0.19
+   },
+   "top5_eq_tp2_sl-0.5": {
+    "mean_pct": 0.782,
+    "median_pct": 0.86,
+    "pct_1_2": 33.3,
+    "pct_0_3": 88.9,
+    "pct_positive": 86.1,
+    "cvar_5_pct": -0.0,
+    "max_dd_pct": 0.0
+   },
+   "top10_eq_tp2_sl-0.5": {
+    "mean_pct": 0.602,
+    "median_pct": 0.604,
+    "pct_1_2": 16.7,
+    "pct_0_3": 88.9,
+    "pct_positive": 88.9,
+    "cvar_5_pct": -0.0,
+    "max_dd_pct": 0.13
+   }
+  }
+ },
+ "usd_1000": {
+  "strict_out_of_time_top5_mean_usd_day": 7.82,
+  "strict_out_of_time_top5_median_usd_day": 8.6,
+  "strict_out_of_time_top5_dd_usd": 0.0,
+  "strict_out_of_time_top3_mean_usd_day": 8.78,
+  "strict_out_of_time_top3_dd_usd": 1.9,
+  "production_late_top5_mean_usd_day": 8.37,
+  "same_day_top5_mean_usd_day": 10.18
+ },
+ "note": "Le PPO pass1 centre les nouveaux opens (side=0.5 si token+SOL, sinon cote disponible) et transforme partial->total. Execution 5 319 : +4.17 %/pool-jour, median -0.00086 %, 43.3 % positifs, CVaR -20.42 %, 6.65 repositions, 0 timeout. Selecteur v2 inchange, TP/SL par pool : strict out-of-time top5 +0.782 %/jour, median +0.860 %, 33.3 % de jours 1-2 %, 88.9 % 0-3 %, DD 0.00 %. Top3 +0.878 %, 41.7 % 1-2 %. La bande 1-2 n est pas constante; 0-3 est stable.",
+ "experimental_5m": {
+  "model": "runs/best_execution_5m/model_best.pt",
+  "decisions": 288,
+  "minutes_per_decision": 5,
+  "auto_width": "target = clip(4*vol_fast, 0.005, 0.35), nearest discrete width",
+  "reward": {
+   "in_range_bonus": 0.2,
+   "out_of_range_penalty": 1.0,
+   "reposition_penalty": 0.005,
+   "flat_penalty": 0.1
+  },
+  "test_312": {
+   "ok": 312,
+   "skipped": 0,
+   "mean_pct": 228.94,
+   "median_pct": 0.5046,
+   "pct_positive": 52.9,
+   "cvar_5_pct": -20.08,
+   "repositions_mean": 67.08,
+   "uptime_pos": 0.806,
+   "uptime_all": 0.787,
+   "position_frac": 0.974
+  },
+  "high_uptime": {
+   "ok": 312,
+   "skipped": 0,
+   "mean_pct": 166.3,
+   "median_pct": 0.0,
+   "pct_positive": 48.4,
+   "cvar_5_pct": -17.31,
+   "repositions_mean": 57.49,
+   "uptime_pos": 0.82,
+   "uptime_all": 0.813,
+   "position_frac": 0.97
+  },
+  "cost_sensitivity": {
+   "break_even_cost_per_reposition_pct": 0.00752,
+   "median_at_0.01pct": 0.048,
+   "median_at_0.02pct": -0.02
+  },
+  "note": "Experimental: selector still uses hourly execution. 5m auto-width is better gross/median/uptime but 67 repositions/day; real costs decide."
+ },
+ "selector_execution_5m": {
+  "execution_model": "runs/best_execution_5m/model_best.pt",
+  "selector": "runs/best_fee_corrected/selector_ensemble_5m.pt (retrained on 5m labels, cost 1bp)",
+  "cost_per_reposition_pct": 0.01,
+  "same_day_top5": {
+   "mean_pct": 1.117,
+   "median_pct": 1.214,
+   "pct_1_2": 62.7,
+   "pct_0_3": 87.3,
+   "pct_positive": 87.3,
+   "cvar_5_pct": -0.15,
+   "max_dd_pct": 0.4
+  },
+  "strict_out_of_time_top5": {
+   "mean_pct": 0.933,
+   "median_pct": 1.052,
+   "pct_1_2": 52.8,
+   "pct_0_3": 86.1,
+   "pct_positive": 86.1,
+   "cvar_5_pct": -0.11,
+   "max_dd_pct": 0.21
+  },
+  "strict_out_of_time_top3": {
+   "mean_pct": 1.093,
+   "median_pct": 1.113,
+   "pct_1_2": 52.8,
+   "pct_0_3": 86.1,
+   "pct_positive": 86.1,
+   "cvar_5_pct": -0.27,
+   "max_dd_pct": 0.51
+  },
+  "strict_out_of_time_top5_cost2bp": {
+   "mean_pct": 0.837,
+   "median_pct": 0.826,
+   "pct_1_2": 44.4,
+   "pct_0_3": 86.1,
+   "pct_positive": 86.1,
+   "max_dd_pct": 0.22
+  },
+  "hourly_center_strict_top5": {
+   "mean_pct": 0.782,
+   "median_pct": 0.86,
+   "pct_1_2": 33.3,
+   "pct_0_3": 88.9,
+   "pct_positive": 86.1,
+   "max_dd_pct": 0.0
+  },
+  "note": "Le selecteur est maintenant reentraine sur les labels 5m auto-width, nets de 1bp. Same-day top5 +1.117 %, 62.7 % 1-2; strict top5 +0.933 %, 52.8 % 1-2, DD 0.21 %. Page 8085 mise a jour.",
+  "selector_time": "runs/best_fee_corrected/selector_ensemble_5m_time.pt",
+  "same_day_top3": {
+   "mean_pct": 1.142,
+   "median_pct": 1.212,
+   "pct_1_2": 66.1,
+   "pct_0_3": 85.6,
+   "pct_positive": 85.6,
+   "cvar_5_pct": -0.26,
+   "max_dd_pct": 0.51
+  },
+  "production_late_top5": {
+   "mean_pct": 0.967,
+   "median_pct": 0.994,
+   "pct_1_2": 50.0,
+   "pct_0_3": 86.1,
+   "pct_positive": 86.1,
+   "cvar_5_pct": -0.11,
+   "max_dd_pct": 0.21
+  },
+  "previous_hourly_selector_5m": {
+   "top5_strict": {
+    "mean_pct": 0.895,
+    "median_pct": 0.968,
+    "pct_1_2": 50.0,
+    "pct_0_3": 86.1,
+    "max_dd_pct": 0.21
+   }
+  },
+  "fee_gate": {
+   "strict_top5": {
+    "mean_pct": 0.977,
+    "median_pct": 1.082,
+    "pct_1_2": 61.1,
+    "pct_0_3": 86.1,
+    "max_dd_pct": 0.16
+   },
+   "same_day_top5": {
+    "mean_pct": 1.102,
+    "median_pct": 1.203,
+    "pct_1_2": 64.4,
+    "pct_0_3": 87.3,
+    "max_dd_pct": 0.4
+   },
+   "note": "exclut les pools sans fees sur l episode precedent"
+  }
+ },
+ "selector_experiments": {
+  "v2_5m_strict_top5": {
+   "mean_pct": 0.933,
+   "median_pct": 1.052,
+   "pct_1_2": 52.8,
+   "pct_0_3": 86.1,
+   "max_dd_pct": 0.209
+  },
+  "v3_5m_strict_top5": {
+   "mean_pct": 0.777,
+   "median_pct": 0.477,
+   "pct_1_2": 36.4,
+   "pct_0_3": 81.8,
+   "max_dd_pct": 0.026
+  },
+  "hier_5m_strict_top5": {
+   "mean_pct": 0.883,
+   "median_pct": 0.948,
+   "pct_1_2": 47.2,
+   "pct_0_3": 86.1,
+   "max_dd_pct": 0.42
+  },
+  "hier_5m_strict_top3": {
+   "mean_pct": 1.026,
+   "median_pct": 1.167,
+   "pct_1_2": 52.8,
+   "pct_0_3": 86.1,
+   "max_dd_pct": 0.358
+  },
+  "blend_v2_hier_0.25_strict_top5": {
+   "mean_pct": 0.942,
+   "median_pct": 0.994,
+   "pct_1_2": 50.0,
+   "pct_0_3": 86.1,
+   "max_dd_pct": 0.209
+  },
+  "note": "v2 5m remains best strict; v3 and hierarchical candle+cross-pool do not beat it. Blend 25% hier is marginal mean gain but lower 1-2%.",
+  "hier_800k_strict_top5": {
+   "mean_pct": 0.67,
+   "median_pct": 0.603,
+   "pct_1_2": 33.3,
+   "pct_0_3": 86.1,
+   "max_dd_pct": 0.07
+  },
+  "hier_800k_strict_top3": {
+   "mean_pct": 0.751,
+   "median_pct": 0.704,
+   "pct_1_2": 36.1,
+   "pct_0_3": 83.3,
+   "max_dd_pct": 0.312
+  },
+  "hier_204k_strict_top5": {
+   "mean_pct": 0.883,
+   "median_pct": 0.948,
+   "pct_1_2": 47.2,
+   "pct_0_3": 86.1,
+   "max_dd_pct": 0.42
+  }
+ },
+ "stress_test": {
+  "crash_hold_final_pos": "29/30",
+  "severe_hold": "23/25",
+  "lowvol_hold": "24/25",
+  "lowvol_net_mean": -0.3,
+  "lowvol_wallet_mean": -1.22,
+  "lowvol_wallet_neg": "21/25",
+  "selector_crash_rate_all": 18.5,
+  "selector_crash_rate_late": 15.6,
+  "turnover": 55.0
+ },
+ "final_test": {
+  "protocol": "holdout strict 36 derniers jours, 2025-02-14..2025-03-28, 312 pools test, 1459 pool-jours, top-5, 1bp, TP2/SL",
+  "net_tp2sl_gate": {
+   "final_usd": 1418.21,
+   "multiple": 1.418,
+   "mean_pct": 0.977,
+   "median_pct": 1.082,
+   "pct_1_2": 61.1,
+   "pct_0_3": 86.1,
+   "max_dd_pct": 0.16,
+   "t_stat": 9.65,
+   "bootstrap_95": [
+    1321.2,
+    1519.3
+   ]
+  },
+  "net_tp2sl_nogate": {
+   "final_usd": 1396.16,
+   "multiple": 1.396,
+   "mean_pct": 0.933,
+   "median_pct": 1.052,
+   "pct_1_2": 52.8,
+   "max_dd_pct": 0.21
+  },
+  "net_raw": {
+   "final_usd": 23096.32,
+   "multiple": 23.096,
+   "mean_pct": 11.024,
+   "median_pct": 2.812,
+   "max_dd_pct": 2.2
+  },
+  "wallet_raw": {
+   "final_usd": 24980.24,
+   "multiple": 24.98,
+   "mean_pct": 10.847,
+   "median_pct": 3.124,
+   "max_dd_pct": 9.18
+  },
+  "hodl_selected": {
+   "final_usd": 386.38,
+   "multiple": 0.386,
+   "mean_pct": -2.332
+  },
+  "random_top5_tp2sl_median_usd": 1029.47,
+  "selector_percentile_tp2sl": 100.0,
+  "selector_percentile_raw": 99.78,
+  "fee_breakeven_alpha": 0.27,
+  "fee_alpha_0.5": {
+   "net_tp2sl_usd": 1192.8,
+   "net_raw_usd": 3052.79
+  },
+  "cost_10bp_final_usd": 1273.69,
+  "outlier_removal_top3_raw_usd": 3912.61,
+  "caveats": "mono-regime crash volatil, non bin-exact, frais/TVL approximatifs, SL journalier ex-post, univers 312 pools non aleatoire",
+  "dedup_pools_tp2sl_usd": 1402.3,
+  "dedup_pools_raw_usd": 20046.32
+ },
+ "intraday_guard": {
+  "protocol": "221 episodes, 171 top-5 strict + crash/severe, withdraw_total after drawdown",
+  "base": {
+   "net_mean_pct": 1.039,
+   "net_final_usd": 1449.7,
+   "wallet_mean_pct": 10.847,
+   "wallet_worst_pct": -7.68,
+   "wallet_final_usd": 24980.24
+  },
+  "wallet_2pct": {
+   "net_mean_pct": 0.9,
+   "net_final_usd": 1380.1,
+   "wallet_mean_pct": 5.831,
+   "wallet_worst_pct": -8.74,
+   "wallet_final_usd": 5756.7,
+   "triggers": "47/171"
+  },
+  "wallet_5pct": {
+   "net_mean_pct": 0.963,
+   "net_final_usd": 1411.5,
+   "wallet_mean_pct": 9.933,
+   "wallet_worst_pct": -8.72,
+   "wallet_final_usd": 18560.6,
+   "triggers": "27/171"
+  },
+  "price_10pct": {
+   "net_mean_pct": 0.865,
+   "net_final_usd": 1362.6,
+   "wallet_mean_pct": 1.582,
+   "wallet_worst_pct": -9.54,
+   "wallet_final_usd": 1680.1,
+   "triggers": "74/171"
+  },
+  "severe_cohort_base_wallet_mean": 74.15,
+  "severe_cohort_guard2_wallet_mean": -19.17,
+  "hedge_corr_wallet_hodl": -0.18,
+  "hedge_beta": -0.56,
+  "conclusion": "guard does not reduce worst wallet, cuts mean, locks V-shaped crashes at the bottom; rejected. top-15/20 diversification is the way to cap wallet tail."
+ },
+ "calm_regime": {
+  "strict_low_vol_tercile": {
+   "n": 12,
+   "net_tp2sl_mean_pct": 0.68,
+   "pct_1_2": 41.7,
+   "pct_positive": 66.7,
+   "final_12d_usd": 1085.0,
+   "wallet_mean_pct": 2.21
+  },
+  "strict_mid_vol_tercile": {
+   "n": 12,
+   "net_tp2sl_mean_pct": 1.01,
+   "pct_1_2": 66.7,
+   "final_12d_usd": 1128.4
+  },
+  "strict_high_vol_tercile": {
+   "n": 12,
+   "net_tp2sl_mean_pct": 1.23,
+   "pct_1_2": 75.0,
+   "final_12d_usd": 1158.4
+  },
+  "all118_low_vol_universe": {
+   "n": 39,
+   "net_tp2sl_mean_pct": 0.72,
+   "pct_1_2": 46.2,
+   "final_usd": 1323.0
+  },
+  "all118_low_vol_selected": {
+   "n": 39,
+   "net_tp2sl_mean_pct": 0.63,
+   "pct_1_2": 33.3,
+   "final_usd": 1278.0
+  },
+  "dead_day_net_pct": 0.0,
+  "conclusion": "edge falls but stays positive in calm tercile; selector rotates to active pools; true dead market ~0 minus costs."
+ },
+ "topk_tail": {
+  "3": {
+   "net_mean_pct": 1.099,
+   "final_usd": 1481.0,
+   "wallet_worst_pct": -13.1,
+   "wallet_dd_pct": 13.84
+  },
+  "5": {
+   "net_mean_pct": 0.977,
+   "final_usd": 1418.21,
+   "wallet_worst_pct": -7.68,
+   "wallet_dd_pct": 9.18
+  },
+  "8": {
+   "net_mean_pct": 0.75,
+   "final_usd": 1308.2,
+   "wallet_worst_pct": -5.23,
+   "wallet_dd_pct": 7.29
+  },
+  "10": {
+   "net_mean_pct": 0.625,
+   "final_usd": 1250.8,
+   "wallet_worst_pct": -4.17,
+   "wallet_dd_pct": 4.56
+  },
+  "15": {
+   "net_mean_pct": 0.438,
+   "final_usd": 1170.3,
+   "wallet_worst_pct": -2.5,
+   "wallet_dd_pct": 2.5
+  },
+  "20": {
+   "net_mean_pct": 0.331,
+   "final_usd": 1126.1,
+   "wallet_worst_pct": -2.01,
+   "wallet_dd_pct": 2.01
+  }
+ },
+ "allocation": {
+  "protocol": "strict late 36d, same selection, weights only, 1bp, TP2/SL",
+  "equal": {
+   "net_mean_pct": 0.977,
+   "final_usd": 1418.21,
+   "pct_1_2": 61.1,
+   "wallet_worst_pct": -7.68,
+   "wallet_dd_pct": 9.18,
+   "max_weight": 0.23,
+   "eff_n": 4.75
+  },
+  "inverse_vol": {
+   "net_mean_pct": 1.117,
+   "final_usd": 1490.6,
+   "pct_1_2": 63.9,
+   "wallet_worst_pct": -1.61,
+   "max_weight": 0.49,
+   "eff_n": 3.05
+  },
+  "score_vol": {
+   "net_mean_pct": 1.158,
+   "final_usd": 1512.4,
+   "pct_1_2": 63.9,
+   "wallet_worst_pct": -1.44,
+   "max_weight": 0.51,
+   "eff_n": 2.89
+  },
+  "score_vol_floor5_cap50": {
+   "net_mean_pct": 1.133,
+   "final_usd": 1498.9,
+   "pct_1_2": 66.7,
+   "wallet_worst_pct": -1.61,
+   "wallet_dd_pct": 1.61,
+   "max_weight": 0.42,
+   "eff_n": 3.34
+  },
+  "robustness": {
+   "prod_118_net_pct": 1.165,
+   "prod_118_final_usd": 3911.2,
+   "prod_last36_net_pct": 1.147,
+   "strict_first18_net_pct": 1.274,
+   "strict_last18_net_pct": 0.991
+  },
+  "recommendation": "score/vol, 5% floor, 50% cap; improves net and cuts worst wallet from -7.68% to -1.61%.",
+  "deployed_page_8085": true,
+  "page_8085": {
+   "mean_pct": 1.1647,
+   "median_pct": 1.2397,
+   "pct_1_2": 66.1,
+   "multiple": 3.911,
+   "max_dd_pct": 0.311
+  }
+ },
+ "dlmm_universe": {
+  "snapshot": "2026-11-30",
+  "total_pools": 137955,
+  "top5000_by_volume": {
+   "unique_token_x": 2728,
+   "unique_sol_quoted_tokens": 2077,
+   "unique_pairs": 3528
+  },
+  "tvl10k_vol10k": {
+   "pools": 197,
+   "unique_tokens": 111,
+   "sol_quoted_pools": 101,
+   "sol_quoted_tokens": 74,
+   "usdc_pools": 72,
+   "other_quote_pools": 24
+  },
+  "tvl50k_vol50k": {
+   "pools": 94,
+   "unique_tokens": 57,
+   "sol_quoted_pools": 48,
+   "usdc_pools": 38
+  },
+  "median_liquid": {
+   "tvl_usd": 102012,
+   "volume_24h_usd": 74946,
+   "fees_24h_usd": 146.8,
+   "fee_tvl_pct_per_day": 0.132
+  },
+  "implication": "realistic universe ~200 liquid pools / ~100 SOL-quoted; current model trained on 2024-2025, needs 2026 refresh."
+ },
+ "selector_status": {
+  "model": "MLP v2 5571 params, 18 features, daily top-5",
+  "strict_late": {
+   "mean_pct": 0.977,
+   "pct_1_2": 61.1,
+   "final_usd": 1418.21
+  },
+  "coordination": "daily selector + mono-pool 5m executor; no intraday pool switching",
+  "tested_bigger": {
+   "v3_8451": 0.777,
+   "hier_204k": 0.883,
+   "hier_729k": 0.67,
+   "cross_pool_attention": 0.409
+  },
+  "recommended": "hierarchical router 1h/5m + executor; single global model only after 10x multi-pool 5m labels."
+ },
+ "capacity_10m": {
+  "protocol": "hierarchical selector, 71 train days / 13 val / 36 strict test, early stopping on val, test once",
+  "mlp_v2": {
+   "params": 5571,
+   "test_mean_pct": 0.933,
+   "test_pct_1_2": 52.8,
+   "test_multiple": 1.396,
+   "test_dd_pct": 0.21
+  },
+  "hier_729k": {
+   "params": 729411,
+   "best_epoch": 14,
+   "train_top5": 1.627,
+   "val_top5": 1.498,
+   "test_mean_pct": 0.875,
+   "test_pct_1_2": 44.4,
+   "test_multiple": 1.368,
+   "test_dd_pct": 0.026,
+   "final_train_loss": 0.352,
+   "final_val_loss": 1.256
+  },
+  "hier_2_6m": {
+   "params": 2578819,
+   "best_epoch": 4,
+   "train_top5": 1.35,
+   "val_top5": 1.453,
+   "test_mean_pct": 0.867,
+   "test_pct_1_2": 50.0,
+   "test_multiple": 1.364,
+   "test_dd_pct": 0.026,
+   "final_train_loss": 0.294,
+   "final_val_loss": 1.326
+  },
+  "hier_5_2m": {
+   "params": 5231939,
+   "best_epoch": 6,
+   "train_top5": 1.412,
+   "val_top5": 1.515,
+   "test_mean_pct": 0.877,
+   "test_pct_1_2": 52.8,
+   "test_multiple": 1.369,
+   "test_dd_pct": 0.026,
+   "final_train_loss": 0.361,
+   "final_val_loss": 1.202
+  },
+  "hier_11m": {
+   "params": 11053827,
+   "best_epoch": 14,
+   "train_top5": 1.524,
+   "val_top5": 1.484,
+   "test_mean_pct": 0.908,
+   "test_pct_1_2": 44.4,
+   "test_multiple": 1.384,
+   "test_dd_pct": 0.512,
+   "final_train_loss": 0.528,
+   "final_val_loss": 1.019
+  },
+  "verdict": "10M overfits and does not beat the 5.6k MLP; regularization (11M-reg) improves DD but not mean. Capacity is not the bottleneck; need more data/labels.",
+  "hier_11m_reg": {
+   "params": 11053827,
+   "best_epoch": 6,
+   "train_top5": 1.411,
+   "val_top5": 1.426,
+   "test_mean_pct": 0.89,
+   "test_pct_1_2": 44.4,
+   "test_multiple": 1.375,
+   "test_dd_pct": 0.026,
+   "final_train_loss": 0.719,
+   "final_val_loss": 0.876
+  }
+ },
+ "router_1h": {
+  "protocol": "top-20 daily production candidates, 41 features, router trained before 2025-02-11, test 36 late days, daily cap [-0.5,2], switch cost 5bp",
+  "daily_scorevol": {
+   "mean_pct": 1.188,
+   "pct_1_2": 77.8,
+   "multiple": 1.529,
+   "dd_pct": 0.085
+  },
+  "router_scorevol_sw5": {
+   "mean_pct": 1.499,
+   "median_pct": 2.0,
+   "pct_1_2": 75.0,
+   "multiple": 1.706,
+   "dd_pct": 0.271,
+   "cvar5": -0.142
+  },
+  "router_scorevol_sw10": {
+   "mean_pct": 1.439,
+   "multiple": 1.671,
+   "dd_pct": 0.371
+  },
+  "random_1h_capped_sw5_median": {
+   "mean_pct": 0.591,
+   "multiple": 1.234
+  },
+  "oracle_1h": {
+   "mean_pct": 1.671,
+   "multiple": 1.814
+  },
+  "caveats": "forward-return proxy from daily rollout, production selector candidate universe, portfolio-level cap; needs strict selector + faithful reallocation before deployment.",
+  "strict": {
+   "daily_strict_scorevol": {
+    "mean_pct": 1.179,
+    "pct_1_2": 69.4,
+    "multiple": 1.524,
+    "dd_pct": 0.085,
+    "cvar5": -0.044
+   },
+   "router_strict_scorevol_sw5": {
+    "mean_pct": 1.461,
+    "median_pct": 2.0,
+    "pct_1_2": 75.0,
+    "multiple": 1.683,
+    "dd_pct": 0.263,
+    "cvar5": -0.138
+   },
+   "router_strict_scorevol_sw10": {
+    "mean_pct": 1.418,
+    "multiple": 1.658,
+    "dd_pct": 0.363
+   },
+   "random_capped_sw5_median": {
+    "mean_pct": 0.591,
+    "multiple": 1.234
+   },
+   "oracle": {
+    "mean_pct": 1.673,
+    "multiple": 1.816
+   },
+   "note": "daily strict rollout is gross of 1bp reposition cost, higher than official +0.977%/1.418x; relative comparison valid."
+  },
+  "verdict": "Hourly signal holds with strict selector: +1.461%/day, 1.683x vs daily 1.524x, random 1.234x, oracle 1.816x. It is a forward-return proxy; need faithful reallocation before deployment."
+ },
+ "router_1h_faithful": {
+  "protocol": "36 late days, 4104 fresh 12-step episodes from flat each hour, strict router top-20, per-trade TP[-0.5,2], daily cap[-0.5,2], switch 5bp",
+  "daily_strict_scorevol": {
+   "mean_pct": 1.179,
+   "pct_1_2": 69.4,
+   "multiple": 1.524,
+   "dd_pct": 0.085
+  },
+  "router_faithful_scorevol": {
+   "mean_pct": 1.617,
+   "pct_1_2": 80.6,
+   "multiple": 1.779,
+   "dd_pct": 0.13,
+   "cvar5": -0.08
+  },
+  "router_faithful_raw_no_daily_cap": {
+   "mean_pct": 7.852,
+   "multiple": 14.198,
+   "dd_pct": 0.13
+  },
+  "wallet_scorevol": {
+   "mean_pct": 1.67,
+   "pct_1_2": 83.3,
+   "multiple": 1.814,
+   "dd_pct": 0.09
+  },
+  "fee_haircut_positive": {
+   "50pct": {
+    "mean_pct": 1.505,
+    "multiple": 1.71,
+    "dd_pct": 0.4
+   },
+   "30pct": {
+    "mean_pct": 1.33,
+    "multiple": 1.607,
+    "dd_pct": 0.52
+   },
+   "0pct": {
+    "mean_pct": -0.423,
+    "multiple": 0.858
+   }
+  },
+  "verdict": "Best candidate so far: signal confirmed by faithful reallocation and survives 50% fee haircut. But 1.6%/day is cap-dependent; raw is +7.85%/day and outlier-driven. Need 2026 retrain/live fees."
+ },
+ "width_ablation_50": {
+  "protocol": "top-1 strict, 36 late days, 0.6 SOL capital + 0.108 gas (~50$), 5m model, width forced, TP2/SL",
+  "auto": {
+   "net_mean_pct": 11.018,
+   "reps": 38.2,
+   "final_usd": 1508.9,
+   "worst_pct": -7.08
+  },
+  "w0_5": {
+   "net_mean_pct": 10.796,
+   "reps": 103.2,
+   "final_usd": 1361.4,
+   "worst_pct": -7.18
+  },
+  "w2": {
+   "net_mean_pct": 2.698,
+   "reps": 71.4,
+   "final_usd": 1309.1,
+   "worst_pct": -7.23
+  },
+  "w10": {
+   "net_mean_pct": 37.748,
+   "reps": 35.1,
+   "final_usd": 1478.2,
+   "worst_pct": -6.48
+  },
+  "w20": {
+   "net_mean_pct": 11.371,
+   "reps": 27.3,
+   "final_usd": 1531.1,
+   "worst_pct": -5.17
+  },
+  "w35": {
+   "net_mean_pct": 30.095,
+   "reps": 17.2,
+   "final_usd": 1526.9,
+   "worst_pct": -4.95
+  },
+  "verdict": "Tighter range is not monotonically better; 20-35% wins at 50$ due to fewer repositions and better tail. Model does not choose width: auto-width overrides; width head log-prob mismatch. Use 20-35% fixed for live-lite or add width residual."
+ },
+ "finetune_width": {
+  "protocol": "100 train pools x 4 scenarios (50/0.5, 50/2, 200/1, 1000/1) x 6 widths; frozen 5m model; width policy head",
+  "dataset_best_width_raw": {
+   "1pct": 66,
+   "2pct": 51,
+   "5pct": 36,
+   "10pct": 43,
+   "20pct": 58,
+   "35pct": 146
+  },
+  "dataset_best_width_tp2sl": {
+   "1pct": 264,
+   "2pct": 28,
+   "5pct": 13,
+   "10pct": 20,
+   "20pct": 31,
+   "35pct": 44
+  },
+  "per_scenario_avg_tp2sl": {
+   "50_fee0.5": {
+    "1pct": 0.458,
+    "20pct": 0.422,
+    "35pct": 0.335
+   },
+   "50_fee2": {
+    "1pct": 1.131,
+    "20pct": 1.167,
+    "35pct": 1.226
+   },
+   "200_fee1": {
+    "1pct": 0.882,
+    "20pct": 0.93,
+    "35pct": 0.926
+   },
+   "1000_fee1": {
+    "1pct": 0.778,
+    "20pct": 0.914,
+    "35pct": 0.925
+   }
+  },
+  "test_tp2sl_final": {
+   "policy": 1532.8,
+   "auto": 1513.9,
+   "w20": 1603.4,
+   "w35": 1628.7,
+   "oracle": 1692.2
+  },
+  "test_by_scenario": {
+   "50_fee0.5": {
+    "policy": 1175.5,
+    "auto": 1206.2,
+    "w20": 1277.7,
+    "w35": 1307.4
+   },
+   "50_fee2": {
+    "policy": 1740.8,
+    "auto": 1699.6,
+    "w20": 1713.3,
+    "w35": 1759.4
+   },
+   "200_fee1": {
+    "policy": 1553.1,
+    "auto": 1592.7,
+    "w20": 1696.2,
+    "w35": 1707.3
+   },
+   "1000_fee1": {
+    "policy": 1661.8,
+    "auto": 1556.9,
+    "w20": 1726.3,
+    "w35": 1740.6
+   }
+  },
+  "verdict": "Width fine-tune was done with TP2/SL. Without TP, raw mean is 26-37%/day but median ~3%/day and final is outlier-driven. Fixed 35% remains a robust baseline; learned policy does not beat fixed 20/35 in TP or raw.",
+  "raw_no_tp": {
+   "policy": {
+    "mean_pct": 26.04,
+    "median_pct": 2.74,
+    "final_x": 336170,
+    "worst_pct": -8.67,
+    "dd_pct": 6.92
+   },
+   "auto": {
+    "mean_pct": 37.43,
+    "median_pct": 2.7,
+    "final_x": 305610,
+    "worst_pct": -7.35,
+    "dd_pct": 5.94
+   },
+   "w20": {
+    "mean_pct": 37.7,
+    "median_pct": 3.27,
+    "final_x": 262305,
+    "worst_pct": -7.43,
+    "dd_pct": 5.1
+   },
+   "w35": {
+    "mean_pct": 28.72,
+    "median_pct": 2.96,
+    "final_x": 190839,
+    "worst_pct": -7.29,
+    "dd_pct": 3.08
+   },
+   "note": "Raw no-TP mean is outlier-driven: best days +2000-3170%, median ~3%/day, final 190k-336k x is a fee-model artifact, not an expectation."
+  }
+ }
+}

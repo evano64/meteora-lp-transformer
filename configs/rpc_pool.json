@@ -1,0 +1,52 @@
+{
+  "max_attempts": 12,
+  "endpoints": [
+    {
+      "name": "old-faithful-local",
+      "url": "http://127.0.0.1:8899",
+      "rps": 8,
+      "priority": 0,
+      "archive": true
+    },
+    {
+      "name": "helius",
+      "url": "${SOLANA_RPC_URL}",
+      "rps": 10,
+      "priority": 10,
+      "fallback_only": true,
+      "archive": true
+    },
+    {
+      "name": "alchemy",
+      "url": "${ALCHEMY_RPC_URL}",
+      "rps": 15,
+      "priority": 11,
+      "fallback_only": true,
+      "archive": true
+    },
+    {
+      "name": "solana-official",
+      "url": "https://api.mainnet-beta.solana.com",
+      "rps": 2,
+      "priority": 20,
+      "fallback_only": true,
+      "archive": true
+    },
+    {
+      "name": "vibe-station",
+      "url": "https://public.rpc.solanavibestation.com",
+      "rps": 1,
+      "priority": 21,
+      "fallback_only": true,
+      "archive": true
+    },
+    {
+      "name": "tatum-public",
+      "url": "https://solana-mainnet.gateway.tatum.io",
+      "rps": 1,
+      "priority": 22,
+      "fallback_only": true,
+      "archive": true
+    }
+  ]
+}
