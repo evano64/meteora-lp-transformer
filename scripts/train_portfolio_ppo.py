@@ -1,0 +1,346 @@
+#!/usr/bin/env python3
+"""PPO multi-pool 5 min, DeepSets ~1.5M, sans TP/SL.
+
+Warm start BC keep-heavy :
+- pas de position -> ouvrir centre 35 % sur le meilleur pool ;
+- position in-range -> keep ;
+- position hors range -> reposition/switch centre 35 %.
+Puis PPO cost-aware sur les panels synthetiques.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import pathlib
+import sys
+import time
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from meteora_lp.portfolio_env import (  # noqa: E402
+    PanelDataset, PanelSubset, RealPanelDataset, MixedPanelDataset, VecPortfolioEnv,
+)
+from meteora_lp.portfolio_model import PortfolioPolicy  # noqa: E402
+
+
+def parse_args():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--data", type=pathlib.Path, default=pathlib.Path("/home/legrandmonarqque/meteora-data/synthetic_v2_500gb"))
+    ap.add_argument("--real-bars", type=pathlib.Path, default=pathlib.Path("/home/legrandmonarqque/meteora-data/real_bars_full/bars.jsonl"))
+    ap.add_argument("--real-index", type=pathlib.Path, default=pathlib.Path("/home/legrandmonarqque/meteora-data/real_bars_full/index.pkl"))
+    ap.add_argument("--real-eval-pools", type=pathlib.Path, default=ROOT / "runs" / "test_sets" / "real_eval_pools.txt")
+    ap.add_argument("--real-fraction", type=float, default=0.0)
+    ap.add_argument("--no-real", action="store_true")
+    ap.add_argument("--out", type=pathlib.Path, default=ROOT / "runs" / "portfolio_ppo_1_5m")
+    ap.add_argument("--iterations", type=int, default=500)
+    ap.add_argument("--batch", type=int, default=32)
+    ap.add_argument("--horizon", type=int, default=288)
+    ap.add_argument("--lr", type=float, default=1e-4)
+    ap.add_argument("--gamma", type=float, default=0.99)
+    ap.add_argument("--gae", type=float, default=0.95)
+    ap.add_argument("--clip", type=float, default=0.2)
+    ap.add_argument("--ppo-epochs", type=int, default=2)
+    ap.add_argument("--minibatch", type=int, default=2048)
+    ap.add_argument("--ent-coef", type=float, default=0.02)
+    ap.add_argument("--vf-coef", type=float, default=0.5)
+    ap.add_argument("--bc-panels", type=int, default=512)
+    ap.add_argument("--bc-epochs", type=int, default=8)
+    ap.add_argument("--bc-lr", type=float, default=1e-3)
+    ap.add_argument("--init", type=pathlib.Path, default=None)
+    ap.add_argument("--max-minutes", type=float, default=0.0)
+    ap.add_argument("--max-panels", type=int, default=None)
+    ap.add_argument("--val-panels", type=int, default=128)
+    ap.add_argument("--val-every", type=int, default=25)
+    ap.add_argument("--val-fraction", type=float, default=0.02)
+    ap.add_argument("--no-val", action="store_true")
+    ap.add_argument("--smoke", action="store_true")
+    ap.add_argument("--seed", type=int, default=0)
+    return ap.parse_args()
+
+
+def heuristic(cand, glob):
+    b, k = cand.shape[0], cand.shape[1]
+    has = glob[:, 0] > 0.5
+    inr = glob[:, 1] > 0.5
+    score = (cand[:, :, 7] + 0.5 * cand[:, :, 6] - 0.2 * cand[:, :, 3]
+             - 0.5 * cand[:, :, 13] - 0.2 * cand[:, :, 12])
+    best = score.argmax(axis=1)
+    cur = cand[:, :, 16].argmax(axis=1)
+    types = np.where(has, np.where(inr, 0, 2), 1)
+    types = np.where(has & ~inr & (best == cur), 1, types)
+    cands = np.where(types == 2, best, np.where(types == 1, best, 0))
+    widths = np.where(types == 0, 0, 4)
+    sides = np.where(types == 0, 0, 2)
+    return types.astype(np.int64), cands.astype(np.int64), widths.astype(np.int64), sides.astype(np.int64)
+
+
+def run_bc(model, ds, device, args, out):
+    n = min(args.bc_panels, len(ds))
+    idx = np.random.choice(len(ds), size=n, replace=False)
+    panels = [ds[int(i)] for i in idx]
+    env = VecPortfolioEnv(panels)
+    cand, glob = env.reset()
+    T = args.horizon
+    cs, gs, ats, acs, aws, ass = [], [], [], [], [], []
+    for t in range(T):
+        cs.append(cand); gs.append(glob)
+        a = heuristic(cand, glob)
+        ats.append(a[0]); acs.append(a[1]); aws.append(a[2]); ass.append(a[3])
+        cand, glob, _, done, _ = env.step(*a)
+        if done.all():
+            break
+    c = torch.from_numpy(np.concatenate(cs, 0)).to(device)
+    g = torch.from_numpy(np.concatenate(gs, 0)).to(device)
+    at = torch.from_numpy(np.concatenate(ats, 0)).to(device)
+    ac = torch.from_numpy(np.concatenate(acs, 0)).to(device)
+    aw = torch.from_numpy(np.concatenate(aws, 0)).to(device)
+    as_ = torch.from_numpy(np.concatenate(ass, 0)).to(device)
+    opt = torch.optim.AdamW(model.parameters(), lr=args.bc_lr, weight_decay=1e-4)
+    n = len(at)
+    print("BC samples", n, flush=True)
+    for epoch in range(args.bc_epochs):
+        perm = torch.randperm(n, device=device)
+        tot = 0.0
+        for start in range(0, n, 1024):
+            mb = perm[start:start + 1024]
+            outm = model(c[mb], g[mb])
+            loss = F.cross_entropy(outm.type_logits, at[mb])
+            sw = at[mb] == 2
+            if sw.any():
+                loss = loss + 0.5 * F.cross_entropy(outm.cand_logits[sw], ac[mb][sw])
+            tr = (at[mb] == 1) | (at[mb] == 2)
+            if tr.any():
+                loss = loss + 0.5 * F.cross_entropy(outm.width_logits[tr], aw[mb][tr])
+                loss = loss + 0.5 * F.cross_entropy(outm.side_logits[tr], as_[mb][tr])
+            opt.zero_grad(); loss.backward(); torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0); opt.step()
+            tot += float(loss.detach())
+        print(f"BC epoch {epoch+1}/{args.bc_epochs} loss={tot/max(1,(n+1023)//1024):.4f}", flush=True)
+    torch.save({"state_dict": model.state_dict(), "config": {"params": model.param_count()}}, out / "bc.pt")
+
+
+@torch.no_grad()
+def evaluate_policy(model, panels, device, horizon: int = 288):
+    """Evaluation deterministe sur des panels tenus a l'ecart.
+
+    Metrique principale = equite finale moyenne (1.0 = capital initial).
+    Le score de selection est le rendement net moins la moitie du drawdown.
+    """
+    env = VecPortfolioEnv(panels)
+    cand, glob = env.reset()
+    infos = [e.info() for e in env.envs]
+    for t in range(horizon):
+        ct = torch.from_numpy(cand).to(device)
+        gt = torch.from_numpy(glob).to(device)
+        (a_type, a_cand, a_w, a_s), _, _, _ = model.act(ct, gt, deterministic=True)
+        if t == 0:
+            a_type = torch.ones_like(a_type)
+            a_cand = a_cand.clamp(0, cand.shape[1] - 1)
+        cand, glob, _, done, infos = env.step(a_type.cpu().numpy(), a_cand.cpu().numpy(),
+                                              a_w.cpu().numpy(), a_s.cpu().numpy())
+        if done.all():
+            break
+    eq = np.asarray([i["equity"] for i in infos], np.float32)
+    dd = np.asarray([i["max_dd"] for i in infos], np.float32)
+    ret = 100.0 * (eq - 1.0)
+    dd_pct = 100.0 * dd
+    score = float(ret.mean() - 0.5 * dd_pct.mean())
+    return {
+        "n": int(len(eq)),
+        "equity": float(eq.mean()),
+        "median_equity": float(np.median(eq)),
+        "ret_pct": float(ret.mean()),
+        "median_ret_pct": float(np.median(ret)),
+        "std_ret_pct": float(ret.std()),
+        "worst5_ret_pct": float(np.percentile(ret, 5)),
+        "positive_pct": float((ret > 0).mean() * 100.0),
+        "dd_pct": float(dd_pct.mean()),
+        "score": score,
+        "reps": float(np.mean([i["reps"] for i in infos])),
+        "switches": float(np.mean([i["switches"] for i in infos])),
+        "out_steps": float(np.mean([i["out_steps"] for i in infos])),
+        "fees": float(np.mean([i["fees"] for i in infos])),
+    }
+
+
+def main():
+    args = parse_args()
+    if args.smoke:
+        args.batch = min(args.batch, 8)
+        args.iterations = min(args.iterations, 2)
+        args.max_panels = args.max_panels or 200
+        args.bc_panels = min(args.bc_panels, 32)
+        args.bc_epochs = min(args.bc_epochs, 2)
+    torch.manual_seed(args.seed); np.random.seed(args.seed)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    print("device", device, flush=True)
+    ds_syn = PanelDataset(args.data, max_panels=args.max_panels)
+    if args.no_real or args.real_fraction <= 0:
+        ds = ds_syn
+        print("panels synthetic", len(ds), flush=True)
+    else:
+        reserved = set()
+        rp = ROOT / "runs" / "test_sets" / "reserved_pools.txt"
+        if rp.exists():
+            reserved |= set(rp.read_text().split())
+        if args.real_eval_pools.exists():
+            reserved |= set(args.real_eval_pools.read_text().split())
+        real = RealPanelDataset(args.real_bars, args.real_index, k=5, exclude=reserved)
+        ds = MixedPanelDataset(ds_syn, real, real_fraction=args.real_fraction)
+        print("panels synthetic", len(ds_syn), "real_train", len(real), "real_fraction", args.real_fraction, flush=True)
+
+    # Split synthetique : validation tenue a l'ecart, jamais utilisee pour les gradients.
+    if args.no_val or args.val_panels <= 0:
+        ds_train, ds_val, val_panels = ds, None, None
+        print("panels train", len(ds_train), "val 0", flush=True)
+    else:
+        n_all = len(ds)
+        n_val = min(args.val_panels, max(1, int(n_all * args.val_fraction)))
+        rng_split = np.random.default_rng(args.seed + 9137)
+        perm = rng_split.permutation(n_all)
+        val_idx, train_idx = perm[:n_val], perm[n_val:]
+        ds_train = PanelSubset(ds, train_idx)
+        ds_val = PanelSubset(ds, val_idx)
+        val_panels = [ds_val[i] for i in range(len(ds_val))]
+        print("panels train", len(ds_train), "val", len(ds_val), flush=True)
+
+    model = PortfolioPolicy().to(device)
+    out = args.out; out.mkdir(parents=True, exist_ok=True)
+    if args.init is not None and args.init.exists():
+        ck = torch.load(args.init, map_location="cpu", weights_only=False)
+        model.load_state_dict(ck["state_dict"])
+        print("init", args.init, flush=True)
+    elif args.bc_panels > 0:
+        run_bc(model, ds_train, device, args, out)
+    print("params", model.param_count(), flush=True)
+    opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
+    history = (out / "history.jsonl").open("a")
+    start = time.time()
+    best_score = -1e9
+    if val_panels is not None:
+        base = evaluate_policy(model, val_panels, device, args.horizon)
+        print("VAL baseline", json.dumps(base), flush=True)
+        torch.save({"state_dict": model.state_dict(), "config": {"params": model.param_count()},
+                    "iteration": 0, "val": base}, out / "best.pt")
+        best_score = base["score"]
+        (out / "best.json").write_text(json.dumps(base, indent=1))
+    for it in range(1, args.iterations + 1):
+        # snapshot pour restaurer si une update produit des poids non finis
+        last_good = {k: v.detach().clone() for k, v in model.state_dict().items()}
+        idx = np.random.choice(len(ds_train), size=args.batch, replace=False)
+        panels = [ds_train[int(i)] for i in idx]
+        env = VecPortfolioEnv(panels)
+        cand, glob = env.reset()
+        T, B = args.horizon, args.batch
+        cands = np.zeros((T, B, cand.shape[1], cand.shape[2]), np.float32)
+        globs = np.zeros((T, B, glob.shape[1]), np.float32)
+        acts_t = np.zeros((T, B), np.int64); acts_c = np.zeros((T, B), np.int64)
+        acts_w = np.zeros((T, B), np.int64); acts_s = np.zeros((T, B), np.int64)
+        logps = np.zeros((T, B), np.float32); vals = np.zeros((T, B), np.float32)
+        rews = np.zeros((T, B), np.float32); dones = np.zeros((T, B), np.float32)
+        for t in range(T):
+            cands[t] = cand; globs[t] = glob
+            ct = torch.from_numpy(cand).to(device); gt = torch.from_numpy(glob).to(device)
+            with torch.no_grad():
+                (a_type, a_cand, a_w, a_s), logp, ent, val = model.act(ct, gt)
+                if t == 0:
+                    a_type = torch.ones_like(a_type)
+                    a_cand = a_cand.clamp(0, cand.shape[1] - 1)
+                    logp, ent, val = model.evaluate_actions(ct, gt, (a_type, a_cand, a_w, a_s))
+                acts_t[t] = a_type.cpu().numpy(); acts_c[t] = a_cand.cpu().numpy()
+                acts_w[t] = a_w.cpu().numpy(); acts_s[t] = a_s.cpu().numpy()
+                logps[t] = logp.cpu().numpy(); vals[t] = val.cpu().numpy()
+            cand, glob, reward, done, infos = env.step(acts_t[t], acts_c[t], acts_w[t], acts_s[t])
+            rews[t] = np.clip(reward, -2.0, 2.0); dones[t] = done.astype(np.float32)
+        adv = np.zeros_like(rews); last = np.zeros(B, np.float32)
+        for t in reversed(range(T)):
+            next_val = np.zeros(B, np.float32) if t == T - 1 else vals[t + 1]
+            delta = rews[t] + args.gamma * next_val * (1 - dones[t]) - vals[t]
+            last = delta + args.gamma * args.gae * (1 - dones[t]) * last
+            adv[t] = last
+        ret = np.clip(adv + vals, -20, 20)
+        c = torch.from_numpy(cands.reshape(-1, cands.shape[2], cands.shape[3])).to(device)
+        g = torch.from_numpy(globs.reshape(-1, globs.shape[2])).to(device)
+        at = torch.from_numpy(acts_t.reshape(-1)).to(device); ac = torch.from_numpy(acts_c.reshape(-1)).to(device)
+        aw = torch.from_numpy(acts_w.reshape(-1)).to(device); as_ = torch.from_numpy(acts_s.reshape(-1)).to(device)
+        old_logp = torch.from_numpy(logps.reshape(-1)).to(device)
+        adv_t = torch.from_numpy(adv.reshape(-1)).to(device)
+        ret_t = torch.from_numpy(ret.reshape(-1)).to(device)
+        adv_std = adv_t.std()
+        if not torch.isfinite(adv_std) or float(adv_std) < 1e-6:
+            adv_t = torch.zeros_like(adv_t)
+        else:
+            adv_t = ((adv_t - adv_t.mean()) / (adv_std + 1e-8)).clamp(-5, 5)
+        n = len(at); total_loss = 0.0; bad_step = False
+        for epoch in range(args.ppo_epochs):
+            perm = torch.randperm(n, device=device)
+            for start_i in range(0, n, args.minibatch):
+                mb = perm[start_i:start_i + args.minibatch]
+                new_logp, ent, value = model.evaluate_actions(c[mb], g[mb], (at[mb], ac[mb], aw[mb], as_[mb]))
+                if not (torch.isfinite(new_logp).all() and torch.isfinite(value).all() and torch.isfinite(ent).all()):
+                    print("NONFINITE skip", flush=True); continue
+                log_ratio = (new_logp - old_logp[mb]).clamp(-20, 20)
+                ratio = torch.exp(log_ratio)
+                surr1 = ratio * adv_t[mb]
+                surr2 = torch.clamp(ratio, 1 - args.clip, 1 + args.clip) * adv_t[mb]
+                policy_loss = -torch.min(surr1, surr2).mean()
+                value_loss = F.smooth_l1_loss(value, ret_t[mb])
+                loss = policy_loss + args.vf_coef * value_loss - args.ent_coef * ent.mean()
+                if not torch.isfinite(loss):
+                    print("NONFINITE skip", flush=True); continue
+                opt.zero_grad()
+                loss.backward()
+                grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                if not torch.isfinite(grad_norm):
+                    print("NONFINITE grad skip", flush=True)
+                    opt.zero_grad()
+                    continue
+                opt.step()
+                if not all(torch.isfinite(p).all() for p in model.parameters()):
+                    print("NONFINITE weights -> restore", flush=True)
+                    model.load_state_dict(last_good)
+                    opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
+                    bad_step = True
+                    break
+                total_loss += float(loss.detach())
+            if bad_step:
+                break
+        eq = np.asarray([info["equity"] for info in infos], np.float32)
+        info = {"iteration": it, "elapsed_s": round(time.time() - start, 1),
+                "mean_reward": float(rews.mean()), "mean_equity": float(eq.mean()),
+                "min_equity": float(eq.min()), "max_equity": float(eq.max()),
+                "mean_reps": float(np.mean([i["reps"] for i in infos])),
+                "mean_switches": float(np.mean([i["switches"] for i in infos])),
+                "mean_out": float(np.mean([i["out_steps"] for i in infos])),
+                "policy_loss": total_loss / max(1, args.ppo_epochs * ((n + args.minibatch - 1) // args.minibatch))}
+        if val_panels is not None and (it % args.val_every == 0 or it == 1 or it == args.iterations):
+            val = evaluate_policy(model, val_panels, device, args.horizon)
+            info.update({f"val_{k}": v for k, v in val.items()})
+            if val["score"] > best_score:
+                best_score = val["score"]
+                torch.save({"state_dict": model.state_dict(),
+                            "config": {"n_candidates_features": cand.shape[2],
+                                       "n_global_features": glob.shape[1],
+                                       "params": model.param_count()},
+                            "iteration": it, "val": val}, out / "best.pt")
+                (out / "best.json").write_text(json.dumps({"iteration": it, "val": val}, indent=1))
+                print("BEST", json.dumps(val), flush=True)
+            print("VAL", json.dumps(val), flush=True)
+        history.write(json.dumps(info) + "\n"); history.flush()
+        (out / "progress.json").write_text(json.dumps({"phase": "ppo", **info, "params": model.param_count(),
+                                                       "total_iterations": args.iterations,
+                                                       "device": str(device), "batch": args.batch}, indent=1))
+        torch.save({"state_dict": model.state_dict(), "config": {"n_candidates_features": cand.shape[2],
+                    "n_global_features": glob.shape[1], "params": model.param_count()}, "iteration": it}, out / "model.pt")
+        print(json.dumps(info), flush=True)
+        if args.max_minutes and time.time() - start > args.max_minutes * 60:
+            print("time limit", flush=True); break
+    (out / "done.json").write_text(json.dumps({"done": True, "params": model.param_count()}))
+    print("DONE", out, flush=True)
+
+
+if __name__ == "__main__":
+    main()

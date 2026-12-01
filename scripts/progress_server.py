@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import pathlib
 import shutil
+import signal
 import subprocess
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -32,6 +34,20 @@ canvas{background:#161b22;border:1px solid #30363d;border-radius:8px;margin-top:
 .small{color:#8b949e;font-size:11px}
 </style></head><body>
 <h1>Meteora — generation / disques / training</h1>
+<div style="margin:8px 0 16px 0">
+  <button onclick="ctl('pause')" style="padding:8px 14px;margin-right:8px">Pause training</button>
+  <button onclick="ctl('resume')" style="padding:8px 14px">Reprendre</button>
+  <span id="trainState" class="small" style="margin-left:12px"></span>
+</div>
+<div id="trainBanner" class="small" style="display:none;padding:10px 12px;margin-bottom:12px;border-radius:8px;background:#3d1d1d;color:#ffb3b3;border:1px solid #6e2c2c"></div>
+<div class="cards" style="margin-bottom:10px">
+ <div class="card"><div class="v" id="trainProg">—</div><div class="l">training iteration</div></div>
+ <div class="card"><div class="v" id="trainEq">—</div><div class="l">val equity (held-out)</div></div>
+ <div class="card"><div class="v" id="trainScore">—</div><div class="l">val score (ret - ½DD)</div></div>
+ <div class="card"><div class="v" id="trainReps">—</div><div class="l">val repos / switches</div></div>
+ <div class="card"><div class="v" id="trainEta">—</div><div class="l">training ETA</div></div>
+</div>
+<div class="bar" style="height:14px;margin-bottom:16px"><div id="trainBar" style="width:0%"></div></div>
 <div class="cards">
  <div class="card"><div class="v" id="gen">—</div><div class="l">generation MB/s</div></div>
  <div class="card"><div class="v" id="hdd">—</div><div class="l">HDD write MB/s</div></div>
@@ -55,7 +71,23 @@ function draw(){const c=document.getElementById('chart'),x=c.getContext('2d');x.
  const series=[['#3fb950',hist.g],['#f0883e',hist.h],['#58a6ff',hist.s]];
  for(const [col,arr] of series){if(arr.length<2)continue;x.strokeStyle=col;x.lineWidth=2;x.beginPath();
   arr.forEach((v,i)=>{const px=i/(arr.length-1)*(c.width-10)+5,py=c.height-5-(v/m)*(c.height-15);i?x.lineTo(px,py):x.moveTo(px,py)});x.stroke()}}
+async function ctl(cmd){try{await fetch('/api/train/'+cmd,{method:'POST'});}catch(e){};tick();}
 async function tick(){try{const r=await fetch('/api/status');const d=await r.json();
+ document.getElementById('trainState').textContent='training: '+d.train_state;
+ const banner=document.getElementById('trainBanner');
+ if(d.train_state==='stopped'){banner.style.display='block';banner.textContent='⚠️ Training arrêté : aucun process actif. Dernier checkpoint conservé. Le dashboard ne progresse plus tant qu\'un nouveau run n\'est pas lancé.';}
+ else if(d.train_state==='paused'){banner.style.display='block';banner.style.background='#3d2f1d';banner.style.color='#ffd479';banner.textContent='⏸ Training en pause — clique sur Reprendre.';}
+ else {banner.style.display='none';}
+ const tr=(d.training||[])[0];
+ if(tr){const total=tr.total_iterations||2000;const pct=Math.min(100,100*tr.iteration/total);
+  document.getElementById('trainProg').textContent=tr.iteration+' / '+total;
+  document.getElementById('trainBar').style.width=pct.toFixed(1)+'%';
+  const ve=tr.val_equity, vs=tr.val_score, vr=tr.val_reps, vsw=tr.val_switches;
+  document.getElementById('trainEq').textContent=ve!=null?Number(ve).toFixed(3):'—';
+  document.getElementById('trainScore').textContent=vs!=null?Number(vs).toFixed(2):'—';
+  document.getElementById('trainReps').textContent=vr!=null?(Number(vr).toFixed(1)+' / '+Number(vsw??0).toFixed(1)):'—';
+  document.getElementById('trainEta').textContent=tr.eta_s?Math.round(tr.eta_s/60)+' min':'—';
+ }
  document.getElementById('gen').textContent=(d.speed.gen_mbps).toFixed(1);
  document.getElementById('hdd').textContent=(d.speed.hdd_mbps).toFixed(1);
  document.getElementById('ssd').textContent=(d.speed.ssd_mbps).toFixed(1);
@@ -78,6 +110,32 @@ async function tick(){try{const r=await fetch('/api/status');const d=await r.jso
  }catch(e){document.getElementById('ts').textContent='erreur: '+e}}
 tick();setInterval(tick,2000);
 </script></body></html>"""
+
+
+def train_pid():
+    out = cmd_out(["ps", "-eo", "pid=,cmd="])
+    for line in out.splitlines():
+        line = line.strip()
+        if "scripts/train_portfolio_ppo.py" in line and "python" in line and "pgrep" not in line and "bash -c" not in line:
+            try:
+                return int(line.split(None, 1)[0])
+            except Exception:
+                pass
+    return None
+
+
+def train_state():
+    pid = train_pid()
+    if pid is None:
+        return "stopped"
+    try:
+        for line in open(f"/proc/{pid}/status"):
+            if line.startswith("State:"):
+                st = line.split()[1]
+                return "paused" if st in ("T", "t") else "running"
+    except Exception:
+        return "unknown"
+    return "unknown"
 
 
 def cmd_out(cmd, timeout=10):
@@ -180,10 +238,21 @@ def collect():
             d = json.loads(p.read_text())
         except Exception:
             continue
+        it = int(d.get("iteration") or 0); elapsed = float(d.get("elapsed_s") or 0)
+        total = int(d.get("total_iterations") or 2000)
+        eta = ((total - it) * elapsed / it) if it > 0 and total > it else 0
         training.append({"name": p.parent.name, "phase": d.get("phase"), "iteration": d.get("iteration"),
-                         "epoch": d.get("epoch"), "elapsed_s": round(float(d.get("elapsed_s") or 0)),
-                         "eta_s": round(float(d.get("eta_s") or 0))})
-    training.sort(key=lambda x: x["name"])
+                         "epoch": d.get("epoch"), "elapsed_s": round(elapsed),
+                         "eta_s": round(eta),
+                         "total_iterations": total,
+                         "mean_equity": d.get("mean_equity"), "mean_reps": d.get("mean_reps"),
+                         "mean_switches": d.get("mean_switches"), "mean_out": d.get("mean_out"),
+                         "val_equity": d.get("val_equity"), "val_score": d.get("val_score"),
+                         "val_ret_pct": d.get("val_ret_pct"), "val_dd_pct": d.get("val_dd_pct"),
+                         "val_positive_pct": d.get("val_positive_pct"),
+                         "val_reps": d.get("val_reps"), "val_switches": d.get("val_switches"),
+                         "policy_loss": d.get("policy_loss"), "mtime": p.stat().st_mtime})
+    training.sort(key=lambda x: x.get("mtime", 0), reverse=True)
     # disks
     hdd = shutil.disk_usage("/data/meteora") if pathlib.Path("/data/meteora").exists() else shutil.disk_usage("/")
     ssd = shutil.disk_usage("/")
@@ -193,6 +262,8 @@ def collect():
         "speed": {"gen_mbps": gen_mbps, "hdd_mbps": hdd_mbps, "ssd_mbps": ssd_mbps},
         "generation": generation, "shards": shards, "processes": processes,
         "training": training,
+        "train_pid": train_pid(),
+        "train_state": train_state(),
         "disks": {
             "hdd": {"used": hdd.used, "total": hdd.total, "free": hdd.free},
             "ssd": {"used": ssd.used, "total": ssd.total, "free": ssd.free},
@@ -206,6 +277,7 @@ class Handler(BaseHTTPRequestHandler):
             body = json.dumps(collect()).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -213,11 +285,31 @@ class Handler(BaseHTTPRequestHandler):
             body = HTML.encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
         else:
             self.send_response(404); self.end_headers()
+
+    def do_POST(self):
+        if self.path in ("/api/train/pause", "/api/train/resume"):
+            pid = train_pid()
+            if pid is None:
+                body = json.dumps({"ok": False, "state": "stopped"}).encode()
+            else:
+                try:
+                    os.kill(pid, signal.SIGSTOP if self.path.endswith("pause") else signal.SIGCONT)
+                    body = json.dumps({"ok": True, "state": train_state()}).encode()
+                except Exception as e:
+                    body = json.dumps({"ok": False, "error": str(e)}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        self.send_response(404); self.end_headers()
 
     def log_message(self, *args):
         pass

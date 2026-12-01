@@ -80,7 +80,8 @@ Le point dur : il faut un **panel 5 min synchronise** des top-K pools.
 
 1. **BC / warm start** : imiter une politique keep-heavy + selecteur + executeur
    existant, pour eviter le churn initial.
-2. **PPO cost-aware** : reward net, penalite de turnover, terminal SL -5 %.
+2. **PPO cost-aware** : reward net, penalite de turnover. **Pas de TP/SL en training.**
+   Evaluation phase 1 : **sans TP/SL** sur tous les lots. Phase 2 : ablation SL 5 % apres.
 3. **Walk-forward** : train 70 % premiers jours, val 10 %, test 20 % + held-out
    pools ; pas de fuite de pool.
 4. **Stress tests** : pump/dump, pool qui sort du range, taxe token, tx
