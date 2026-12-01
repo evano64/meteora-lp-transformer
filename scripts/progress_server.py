@@ -103,8 +103,8 @@ async function tick(){try{const r=await fetch('/api/status');const d=await r.jso
  h='<tr><th>pid</th><th>elapsed</th><th>cpu</th><th>mem</th><th>cmd</th></tr>';
  for(const p of d.processes)h+=`<tr><td>${p.pid}</td><td>${p.elapsed}</td><td>${p.cpu}%</td><td>${p.mem}%</td><td>${p.cmd}</td></tr>`;
  document.getElementById('procT').innerHTML=h||'<tr><td>aucun</td></tr>';
- h='<tr><th>run</th><th>phase</th><th>iter</th><th>epoch</th><th>elapsed</th><th>ETA</th></tr>';
- for(const t of d.training)h+=`<tr><td>${t.name}</td><td>${t.phase}</td><td>${t.iteration}</td><td>${t.epoch}</td><td>${t.elapsed_s}s</td><td>${t.eta_s}s</td></tr>`;
+ h='<tr><th>run</th><th>phase</th><th>iter</th><th>val eq</th><th>val score</th><th>val DD</th><th>val pos</th><th>ETA</th></tr>';
+ for(const t of d.training)h+=`<tr><td>${t.name}</td><td>${t.phase}</td><td>${t.iteration}</td><td>${t.val_equity!=null?Number(t.val_equity).toFixed(3):'—'}</td><td>${t.val_score!=null?Number(t.val_score).toFixed(2):'—'}</td><td>${t.val_dd_pct!=null?Number(t.val_dd_pct).toFixed(1)+'%':'—'}</td><td>${t.val_positive_pct!=null?Number(t.val_positive_pct).toFixed(0)+'%':'—'}</td><td>${t.eta_s}s</td></tr>`;
  document.getElementById('trainT').innerHTML=h||'<tr><td>aucun</td></tr>';
  document.getElementById('ts').textContent='maj '+d.now+' | HDD '+fmt(d.disks.hdd.used)+'/'+fmt(d.disks.hdd.total)+' | SSD '+fmt(d.disks.ssd.used)+'/'+fmt(d.disks.ssd.total);
  }catch(e){document.getElementById('ts').textContent='erreur: '+e}}

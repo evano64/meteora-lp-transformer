@@ -26,7 +26,11 @@ SIDES = np.asarray([0.0, 0.25, 0.5, 0.75, 1.0], dtype=np.float32)
 F = 18
 P = 18
 BARS = 288
+WARMUP = 48  # barres d'historique avant la premiere decision
 TVL_FLOOR_SOL = 50.0
+# Calibration fees synthetiques : le generateur v2 sous-estime le rendement
+# fees/TVL d'environ 10x par rapport au reel (TVL USD trop eleve dans la queue).
+SYNTH_FEE_SCALE = 10.0
 TRADE_COST_BPS = 20.0
 TURNOVER_PENALTY = 0.01
 
@@ -47,8 +51,10 @@ def _unit_xy(pa, pb, p):
 class PanelDataset:
     """Lit les panels synthetiques shardes et retourne K episodes alignes."""
 
-    def __init__(self, root: str | pathlib.Path, max_panels: int | None = None):
+    def __init__(self, root: str | pathlib.Path, max_panels: int | None = None,
+                 fee_scale: float = SYNTH_FEE_SCALE):
         self.root = pathlib.Path(root)
+        self.fee_scale = float(fee_scale)
         self.shards = sorted([s for s in self.root.glob("shard_*") if s.is_dir()])
         self.datasets = [RealBarsDataset(s / "bars.jsonl", s / "index.pkl") for s in self.shards]
         self.items: list[tuple[int, dict]] = []
@@ -94,6 +100,7 @@ class PanelDataset:
             "low": np.asarray(lows, np.float32), "close": np.asarray(closes, np.float32),
             "volume": np.asarray(vols, np.float32), "fees": np.asarray(fees, np.float32),
             "meta": metas, "start_ts": panel.get("start_ts"),
+            "fee_scale": self.fee_scale,
         }
 
 
@@ -105,7 +112,8 @@ class PortfolioEnv:
         self.low = np.asarray(panel["low"], np.float32)
         self.close = np.asarray(panel["close"], np.float32)
         self.volume = np.asarray(panel["volume"], np.float32)
-        self.fees = np.asarray(panel["fees"], np.float32)
+        self.fee_scale = float(panel.get("fee_scale", 1.0))
+        self.fees = np.asarray(panel["fees"], np.float32) * self.fee_scale
         self.meta = panel["meta"]
         self.k = self.close.shape[0]
         self.tvl_sol = np.asarray([_safe(float(m.get("tvl", 0)) / 70.0, TVL_FLOOR_SOL) if float(m.get("tvl", 0)) > 0 else TVL_FLOOR_SOL for m in self.meta], np.float32)
@@ -116,7 +124,8 @@ class PortfolioEnv:
         self.reset()
 
     def reset(self):
-        self.t = 0
+        # On demarre apres WARMUP barres pour donner un historique de vol/ret.
+        self.t = WARMUP
         self.cash = 1.0
         self.equity = 1.0
         self.prev_equity = 1.0
@@ -214,8 +223,8 @@ class PortfolioEnv:
             reward += 0.002 if inr else -0.004
             if not inr:
                 self.out_steps += 1
-        else:
-            reward -= 0.001
+        # Pas de position = pas de PnL, pas de penalite cachee : cash reste
+        # une action neutre et valide.
         return reward
 
     def step(self, a_type, cand, width, side):
@@ -375,6 +384,7 @@ class RealPanelDataset:
         panel = {k: np.asarray(v, np.float32) for k, v in arrays.items()}
         panel["meta"] = metas
         panel["start_ts"] = None
+        panel["fee_scale"] = 1.0
         return panel
 
 

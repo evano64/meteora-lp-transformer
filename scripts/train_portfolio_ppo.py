@@ -22,7 +22,8 @@ import torch.nn.functional as F
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from meteora_lp.portfolio_env import (  # noqa: E402
-    PanelDataset, PanelSubset, RealPanelDataset, MixedPanelDataset, VecPortfolioEnv,
+    BARS, WARMUP, PanelDataset, PanelSubset, RealPanelDataset, MixedPanelDataset,
+    VecPortfolioEnv,
 )
 from meteora_lp.portfolio_model import PortfolioPolicy  # noqa: E402
 
@@ -38,7 +39,7 @@ def parse_args():
     ap.add_argument("--out", type=pathlib.Path, default=ROOT / "runs" / "portfolio_ppo_1_5m")
     ap.add_argument("--iterations", type=int, default=500)
     ap.add_argument("--batch", type=int, default=32)
-    ap.add_argument("--horizon", type=int, default=288)
+    ap.add_argument("--horizon", type=int, default=BARS - WARMUP)
     ap.add_argument("--lr", type=float, default=1e-4)
     ap.add_argument("--gamma", type=float, default=0.99)
     ap.add_argument("--gae", type=float, default=0.95)
@@ -50,6 +51,7 @@ def parse_args():
     ap.add_argument("--bc-panels", type=int, default=512)
     ap.add_argument("--bc-epochs", type=int, default=8)
     ap.add_argument("--bc-lr", type=float, default=1e-3)
+    ap.add_argument("--bc-only", action="store_true")
     ap.add_argument("--init", type=pathlib.Path, default=None)
     ap.add_argument("--max-minutes", type=float, default=0.0)
     ap.add_argument("--max-panels", type=int, default=None)
@@ -62,20 +64,54 @@ def parse_args():
     return ap.parse_args()
 
 
-def heuristic(cand, glob):
+def heuristic(cand, glob, fee_thr: float = 5e-5, vol_max: float = 0.12,
+              tax_max: float = 0.3):
+    """Heuristique selective : ouvrir seulement si l'edge de fees est la.
+
+    - pas de position : open sur le meilleur pool si fees attendues > seuil,
+      pool non dead/launchpad, taxe raisonnable et volatilite acceptable ;
+      sinon withdraw (cash).
+    - position hors range : switch/reposition si un pool ok a un edge,
+      sinon withdraw.
+    - position in-range : keep, sauf pool devenu risqué.
+    """
     b, k = cand.shape[0], cand.shape[1]
     has = glob[:, 0] > 0.5
     inr = glob[:, 1] > 0.5
-    score = (cand[:, :, 7] + 0.5 * cand[:, :, 6] - 0.2 * cand[:, :, 3]
-             - 0.5 * cand[:, :, 13] - 0.2 * cand[:, :, 12])
-    best = score.argmax(axis=1)
     cur = cand[:, :, 16].argmax(axis=1)
-    types = np.where(has, np.where(inr, 0, 2), 1)
-    types = np.where(has & ~inr & (best == cur), 1, types)
-    cands = np.where(types == 2, best, np.where(types == 1, best, 0))
-    widths = np.where(types == 0, 0, 4)
-    sides = np.where(types == 0, 0, 2)
-    return types.astype(np.int64), cands.astype(np.int64), widths.astype(np.int64), sides.astype(np.int64)
+    fees = cand[:, :, 15]
+    vol4 = cand[:, :, 4]
+    tax = cand[:, :, 10]
+    dead = cand[:, :, 12] > 0.5
+    launch = cand[:, :, 11] > 0.5
+    ok = (fees > fee_thr) & ~dead & ~launch & (tax < tax_max) & (vol4 < vol_max)
+    # meilleur pool autorise, ou -1 si aucun
+    best = np.where(ok, fees, -1.0).argmax(axis=1)
+    best_ok = ok[np.arange(b), best] & (fees[np.arange(b), best] > 0)
+    risky_cur = dead[np.arange(b), cur] | launch[np.arange(b), cur] | (tax[np.arange(b), cur] >= tax_max) | (vol4[np.arange(b), cur] > vol_max)
+
+    types = np.zeros(b, dtype=np.int64)
+    # pas de position : open si edge, sinon cash. On n'autorise qu'une
+    # ouverture par episode (turnover=0) pour eviter le churn open/withdraw.
+    no_pos = ~has
+    can_open = no_pos & (glob[:, 14] < 0.01)
+    types = np.where(can_open, np.where(best_ok, 1, 3), types)
+    types = np.where(no_pos & ~can_open, 3, types)
+    # position hors range : on sort (pas de churn de reposition/switch en BC)
+    types = np.where(has & ~inr, 3, types)
+    # position in-range : keep sauf pool devenu risque
+    types = np.where(has & inr & risky_cur, 3, types)
+
+    trade = (types == 1)
+    target = np.where(types == 1, best, 0)
+    v = vol4[np.arange(b), target]
+    widths = np.where(v > 0.10, 4, np.where(v > 0.05, 3, 2))
+    sides = np.full(b, 2, dtype=np.int64)
+    cands = np.where(trade, target, 0)
+    widths = np.where(trade, widths, 0)
+    sides = np.where(trade, sides, 0)
+    return (types.astype(np.int64), cands.astype(np.int64),
+            widths.astype(np.int64), sides.astype(np.int64))
 
 
 def run_bc(model, ds, device, args, out):
@@ -101,7 +137,8 @@ def run_bc(model, ds, device, args, out):
     as_ = torch.from_numpy(np.concatenate(ass, 0)).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=args.bc_lr, weight_decay=1e-4)
     n = len(at)
-    print("BC samples", n, flush=True)
+    counts = np.bincount(at.cpu().numpy(), minlength=4).astype(int)
+    print("BC samples", n, "type counts", counts.tolist(), flush=True)
     for epoch in range(args.bc_epochs):
         perm = torch.randperm(n, device=device)
         tot = 0.0
@@ -109,9 +146,9 @@ def run_bc(model, ds, device, args, out):
             mb = perm[start:start + 1024]
             outm = model(c[mb], g[mb])
             loss = F.cross_entropy(outm.type_logits, at[mb])
-            sw = at[mb] == 2
-            if sw.any():
-                loss = loss + 0.5 * F.cross_entropy(outm.cand_logits[sw], ac[mb][sw])
+            use_cand = (at[mb] == 2) | ((at[mb] == 1) & (g[mb][:, 0] < 0.5))
+            if use_cand.any():
+                loss = loss + 0.5 * F.cross_entropy(outm.cand_logits[use_cand], ac[mb][use_cand])
             tr = (at[mb] == 1) | (at[mb] == 2)
             if tr.any():
                 loss = loss + 0.5 * F.cross_entropy(outm.width_logits[tr], aw[mb][tr])
@@ -136,9 +173,6 @@ def evaluate_policy(model, panels, device, horizon: int = 288):
         ct = torch.from_numpy(cand).to(device)
         gt = torch.from_numpy(glob).to(device)
         (a_type, a_cand, a_w, a_s), _, _, _ = model.act(ct, gt, deterministic=True)
-        if t == 0:
-            a_type = torch.ones_like(a_type)
-            a_cand = a_cand.clamp(0, cand.shape[1] - 1)
         cand, glob, _, done, infos = env.step(a_type.cpu().numpy(), a_cand.cpu().numpy(),
                                               a_w.cpu().numpy(), a_s.cpu().numpy())
         if done.all():
@@ -227,6 +261,11 @@ def main():
                     "iteration": 0, "val": base}, out / "best.pt")
         best_score = base["score"]
         (out / "best.json").write_text(json.dumps(base, indent=1))
+    if args.bc_only:
+        (out / "done.json").write_text(json.dumps({"done": True, "bc_only": True,
+                                                    "params": model.param_count()}))
+        print("BC-ONLY DONE", out, flush=True)
+        return
     for it in range(1, args.iterations + 1):
         # snapshot pour restaurer si une update produit des poids non finis
         last_good = {k: v.detach().clone() for k, v in model.state_dict().items()}
@@ -246,10 +285,6 @@ def main():
             ct = torch.from_numpy(cand).to(device); gt = torch.from_numpy(glob).to(device)
             with torch.no_grad():
                 (a_type, a_cand, a_w, a_s), logp, ent, val = model.act(ct, gt)
-                if t == 0:
-                    a_type = torch.ones_like(a_type)
-                    a_cand = a_cand.clamp(0, cand.shape[1] - 1)
-                    logp, ent, val = model.evaluate_actions(ct, gt, (a_type, a_cand, a_w, a_s))
                 acts_t[t] = a_type.cpu().numpy(); acts_c[t] = a_cand.cpu().numpy()
                 acts_w[t] = a_w.cpu().numpy(); acts_s[t] = a_s.cpu().numpy()
                 logps[t] = logp.cpu().numpy(); vals[t] = val.cpu().numpy()

@@ -48,6 +48,43 @@ class PortfolioPolicy(nn.Module):
         self.value_head = nn.Linear(d, 1)
         self.cand_head = nn.Linear(d, 1)
 
+    # Seuil minimal d'edge de fees pour autoriser une ouverture. C'est une
+    # contrainte de risque, pas un choix de pool : le modele reste libre de
+    # choisir le pool et de ne pas ouvrir.
+    OPEN_FEE_MIN = 5e-5
+    OPEN_VOL_MAX = 0.12
+    OPEN_TAX_MAX = 0.3
+
+    @classmethod
+    def action_mask(cls, glob: torch.Tensor, cand: torch.Tensor | None = None) -> torch.Tensor:
+        """Actions valides selon la position courante.
+
+        - pas de position : open(1) si un candidat a un edge suffisant, sinon
+          withdraw(3) ;
+        - en range : keep(0) ou withdraw(3) ;
+        - hors range : reposition(1), switch(2) si un candidat est ok, ou
+          withdraw(3).
+        """
+        has = glob[:, 0] > 0.5
+        inr = glob[:, 1] > 0.5
+        mask = torch.zeros((glob.shape[0], 4), dtype=torch.bool, device=glob.device)
+        if cand is None:
+            any_ok = torch.ones(glob.shape[0], dtype=torch.bool, device=glob.device)
+        else:
+            fees = cand[:, :, 15]
+            vol4 = cand[:, :, 4]
+            tax = cand[:, :, 10]
+            dead = cand[:, :, 12] > 0.5
+            launch = cand[:, :, 11] > 0.5
+            ok = ((fees > cls.OPEN_FEE_MIN) & ~dead & ~launch
+                  & (tax < cls.OPEN_TAX_MAX) & (vol4 < cls.OPEN_VOL_MAX))
+            any_ok = ok.any(dim=1)
+        mask[:, 0] = has & inr
+        mask[:, 1] = ((~has) & any_ok) | (has & ~inr)
+        mask[:, 2] = has & ~inr & any_ok
+        mask[:, 3] = True
+        return mask
+
     def forward(self, cand: torch.Tensor, glob: torch.Tensor) -> PolicyOutput:
         # cand: B,K,F ; glob: B,P
         ce = self.cand(cand)
@@ -57,8 +94,10 @@ class PortfolioPolicy(nn.Module):
         ctx = self.ctx(torch.cat([mean, mx, ge], dim=-1))
         cand_logits = self.cand_head(ce).squeeze(-1)
         # stabilite numerique : evite les NaN dans Categorical
+        type_logits = torch.nan_to_num(self.type_head(ctx), nan=0.0).clamp(-30, 30)
+        type_logits = type_logits.masked_fill(~self.action_mask(glob, cand), -1e9)
         return PolicyOutput(
-            type_logits=torch.nan_to_num(self.type_head(ctx), nan=0.0).clamp(-30, 30),
+            type_logits=type_logits,
             cand_logits=torch.nan_to_num(cand_logits, nan=0.0).clamp(-30, 30),
             width_logits=torch.nan_to_num(self.width_head(ctx), nan=0.0).clamp(-30, 30),
             side_logits=torch.nan_to_num(self.side_head(ctx), nan=0.0).clamp(-30, 30),
@@ -87,13 +126,15 @@ class PortfolioPolicy(nn.Module):
         logp = type_dist.log_prob(a_type)
         ent = type_dist.entropy()
         is_switch = a_type == 2
+        # type 1 = open quand il n'y a pas de position, ou reposition sinon.
+        # Le candidat n'est utilise que pour un open ou un switch.
+        use_cand = is_switch | ((a_type == 1) & (glob[:, 0] < 0.5))
         is_trade = (a_type == 1) | is_switch
-        logp = logp + torch.where(is_switch, cand_dist.log_prob(a_cand), torch.zeros_like(logp))
-        ent = ent + torch.where(is_switch, cand_dist.entropy(), torch.zeros_like(ent))
+        logp = logp + torch.where(use_cand, cand_dist.log_prob(a_cand), torch.zeros_like(logp))
+        ent = ent + torch.where(use_cand, cand_dist.entropy(), torch.zeros_like(ent))
         logp = logp + torch.where(is_trade, width_dist.log_prob(a_width) + side_dist.log_prob(a_side), torch.zeros_like(logp))
         ent = ent + torch.where(is_trade, width_dist.entropy() + side_dist.entropy(), torch.zeros_like(ent))
-        # pour les actions non-switch, le candidat renvoye est 0 (non utilise)
-        a_cand = torch.where(is_switch, a_cand, torch.zeros_like(a_cand))
+        a_cand = torch.where(use_cand, a_cand, torch.zeros_like(a_cand))
         a_width = torch.where(is_trade, a_width, torch.zeros_like(a_width))
         a_side = torch.where(is_trade, a_side, torch.zeros_like(a_side))
         return (a_type, a_cand, a_width, a_side), logp, ent, out.value
@@ -108,9 +149,10 @@ class PortfolioPolicy(nn.Module):
         logp = type_dist.log_prob(a_type)
         ent = type_dist.entropy()
         is_switch = a_type == 2
+        use_cand = is_switch | ((a_type == 1) & (glob[:, 0] < 0.5))
         is_trade = (a_type == 1) | is_switch
-        logp = logp + torch.where(is_switch, cand_dist.log_prob(a_cand), torch.zeros_like(logp))
-        ent = ent + torch.where(is_switch, cand_dist.entropy(), torch.zeros_like(ent))
+        logp = logp + torch.where(use_cand, cand_dist.log_prob(a_cand), torch.zeros_like(logp))
+        ent = ent + torch.where(use_cand, cand_dist.entropy(), torch.zeros_like(ent))
         logp = logp + torch.where(is_trade, width_dist.log_prob(a_width) + side_dist.log_prob(a_side), torch.zeros_like(logp))
         ent = ent + torch.where(is_trade, width_dist.entropy() + side_dist.entropy(), torch.zeros_like(ent))
         return logp, ent, out.value

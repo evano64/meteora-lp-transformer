@@ -66,9 +66,6 @@ def run_policy(panels, model, device, horizon=288):
     for t in range(horizon):
         ct = torch.from_numpy(cand).to(device); gt = torch.from_numpy(glob).to(device)
         (a_type, a_cand, a_w, a_s), _, _, _ = model.act(ct, gt, deterministic=True)
-        if t == 0:
-            a_type = torch.ones_like(a_type)
-            a_cand = a_cand.clamp(0, cand.shape[1] - 1)
         cand, glob, _, done, infos = env.step(a_type.cpu().numpy(), a_cand.cpu().numpy(),
                                               a_w.cpu().numpy(), a_s.cpu().numpy())
         if done.all():

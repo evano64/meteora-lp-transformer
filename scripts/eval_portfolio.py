@@ -57,6 +57,7 @@ def panel_from_pools(ds, by_pool, pools):
     panel = {k: np.concatenate([a[k] for a in arrays], axis=0) for k in keys}
     panel["meta"] = [m for a in arrays for m in a["meta"]]
     panel["start_ts"] = None
+    panel["fee_scale"] = 1.0
     return panel
 
 
@@ -67,9 +68,6 @@ def run_panel(panel, model, device):
         ct = torch.from_numpy(cand[None]).to(device)
         gt = torch.from_numpy(glob[None]).to(device)
         (a_type, a_cand, a_w, a_s), _, _, _ = model.act(ct, gt, deterministic=True)
-        # convention d'ouverture : comme en training, on force l'open a t=0
-        if t == 0:
-            a_type = torch.ones_like(a_type)
         (cand, glob), _, done, info = env.step(int(a_type.item()), int(a_cand.item()), int(a_w.item()), int(a_s.item()))
         if done:
             break

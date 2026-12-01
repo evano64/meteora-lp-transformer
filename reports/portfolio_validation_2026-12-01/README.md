@@ -1,5 +1,11 @@
 # Validation du policy multi-pool — 2026-12-01
 
+> **Mise a jour 2026-12-02** : le rendement fees/TVL du synthetique v2 etait
+> sous-calibre d'environ 10x par rapport au reel. Une calibration explicite
+> `SYNTH_FEE_SCALE = 10.0` (synthetique uniquement) a ete ajoutee. Voir
+> `reports/portfolio_fee_calibration_2026-12-02/`. Les chiffres ci-dessous sont
+> ceux du synthetique **non calibre** et restent historiques.
+
 ## Metrique
 
 En RL, `policy_loss` n'est **pas** l'equivalent de la loss d'un LM : il mesure

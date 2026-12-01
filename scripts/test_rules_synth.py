@@ -36,8 +36,11 @@ def run(panels, mode, fee_thr=0.0, vol_thr=1.0, force_open=True, horizon=288):
         best = fees.argmax(1)
         best_fee = fees[np.arange(b), best]
         vol4 = cand[:, :, 4]
-        risky_best = (cand[np.arange(b), best, 11] > 0.5) | (cand[np.arange(b), best, 12] > 0.5) | (vol4[np.arange(b), best] > vol_thr)
-        risky_cur = (cand[np.arange(b), cur, 11] > 0.5) | (cand[np.arange(b), cur, 12] > 0.5) | (vol4[np.arange(b), cur] > vol_thr)
+        tax = cand[:, :, 10]
+        risky_best = ((cand[np.arange(b), best, 11] > 0.5) | (cand[np.arange(b), best, 12] > 0.5)
+                      | (vol4[np.arange(b), best] > vol_thr) | (tax[np.arange(b), best] > 0.3))
+        risky_cur = ((cand[np.arange(b), cur, 11] > 0.5) | (cand[np.arange(b), cur, 12] > 0.5)
+                     | (vol4[np.arange(b), cur] > vol_thr) | (tax[np.arange(b), cur] > 0.3))
         a_type = np.zeros(b, np.int64)
         if mode == "cash":
             a_type[:] = 3
@@ -86,12 +89,10 @@ def main():
     rows["cash"] = run(panels, "cash")
     rows["open_withdraw_out"] = run(panels, "open_withdraw_out")
     rows["always_keep"] = run(panels, "always_keep")
-    for fee_thr in (0.0, 0.001, 0.002, 0.005, 0.01):
-        for vol_thr in (0.05, 0.08, 0.12, 1.0):
-            key = f"sel fee>{fee_thr} vol<{vol_thr}"
+    for fee_thr in (0.0, 5e-5, 1e-4, 2e-4, 3e-4, 5e-4, 8e-4, 1e-3):
+        for vol_thr in (0.08, 0.12, 1.0):
+            key = f"sel fee>{fee_thr:.0e} vol<{vol_thr}"
             rows[key] = run(panels, "selective", fee_thr=fee_thr, vol_thr=vol_thr)
-            key = f"rep fee>{fee_thr} vol<{vol_thr}"
-            rows[key] = run(panels, "selective_rep", fee_thr=fee_thr, vol_thr=vol_thr)
     for k, r in sorted(rows.items(), key=lambda kv: -kv[1]["ret"]):
         print(f"{k:32s} eq={r['eq']:.4f} ret={r['ret']:+.2f}% med={r['med']:+.2f}% dd={r['dd']:.1f}% pos={r['pos']:.0f}% worst5={r['worst5']:+.1f}% reps={r['reps']:.1f} sw={r['sw']:.1f} out={r['out']:.1f} fees={r['fees']:.4f}")
 
