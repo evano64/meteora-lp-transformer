@@ -254,9 +254,11 @@ def main():
     history = (out / "history.jsonl").open("a")
     start = time.time()
     best_score = -1e9
+    last_val = {}
     if val_panels is not None:
         base = evaluate_policy(model, val_panels, device, args.horizon)
         print("VAL baseline", json.dumps(base), flush=True)
+        last_val = {f"val_{k}": v for k, v in base.items()}
         torch.save({"state_dict": model.state_dict(), "config": {"params": model.param_count()},
                     "iteration": 0, "val": base}, out / "best.pt")
         best_score = base["score"]
@@ -353,7 +355,8 @@ def main():
                 "policy_loss": total_loss / max(1, args.ppo_epochs * ((n + args.minibatch - 1) // args.minibatch))}
         if val_panels is not None and (it % args.val_every == 0 or it == 1 or it == args.iterations):
             val = evaluate_policy(model, val_panels, device, args.horizon)
-            info.update({f"val_{k}": v for k, v in val.items()})
+            last_val = {f"val_{k}": v for k, v in val.items()}
+            info.update(last_val)
             if val["score"] > best_score:
                 best_score = val["score"]
                 torch.save({"state_dict": model.state_dict(),
@@ -364,6 +367,7 @@ def main():
                 (out / "best.json").write_text(json.dumps({"iteration": it, "val": val}, indent=1))
                 print("BEST", json.dumps(val), flush=True)
             print("VAL", json.dumps(val), flush=True)
+        info.update(last_val)
         history.write(json.dumps(info) + "\n"); history.flush()
         (out / "progress.json").write_text(json.dumps({"phase": "ppo", **info, "params": model.param_count(),
                                                        "total_iterations": args.iterations,

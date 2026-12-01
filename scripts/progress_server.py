@@ -42,8 +42,8 @@ canvas{background:#161b22;border:1px solid #30363d;border-radius:8px;margin-top:
 <div id="trainBanner" class="small" style="display:none;padding:10px 12px;margin-bottom:12px;border-radius:8px;background:#3d1d1d;color:#ffb3b3;border:1px solid #6e2c2c"></div>
 <div class="cards" style="margin-bottom:10px">
  <div class="card"><div class="v" id="trainProg">—</div><div class="l">training iteration</div></div>
- <div class="card"><div class="v" id="trainEq">—</div><div class="l">val equity (held-out)</div></div>
- <div class="card"><div class="v" id="trainScore">—</div><div class="l">val score (ret - ½DD)</div></div>
+ <div class="card"><div class="v" id="trainEq">—</div><div class="l">best val equity (held-out)</div></div>
+ <div class="card"><div class="v" id="trainScore">—</div><div class="l">best val score (ret - ½DD)</div></div>
  <div class="card"><div class="v" id="trainReps">—</div><div class="l">val repos / switches</div></div>
  <div class="card"><div class="v" id="trainEta">—</div><div class="l">training ETA</div></div>
 </div>
@@ -238,6 +238,17 @@ def collect():
             d = json.loads(p.read_text())
         except Exception:
             continue
+        if d.get("val_equity") is None:
+            bp = p.parent / "best.json"
+            if bp.exists():
+                try:
+                    b = json.loads(bp.read_text()); v = b.get("val") or b
+                    d.update({"val_equity": v.get("equity"), "val_score": v.get("score"),
+                              "val_ret_pct": v.get("ret_pct"), "val_dd_pct": v.get("dd_pct"),
+                              "val_positive_pct": v.get("positive_pct"),
+                              "val_reps": v.get("reps"), "val_switches": v.get("switches")})
+                except Exception:
+                    pass
         it = int(d.get("iteration") or 0); elapsed = float(d.get("elapsed_s") or 0)
         total = int(d.get("total_iterations") or 2000)
         eta = ((total - it) * elapsed / it) if it > 0 and total > it else 0
