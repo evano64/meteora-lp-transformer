@@ -384,6 +384,10 @@ class RealBarsDataset:
             "bin_step": int(episode.get("bin_step", 20)),
             "decimals": int(episode.get("decimals", 6)),
             "tvl": float(pool_meta.get("tvl") or 0.0),
+            "tax_bps": int(pool_meta.get("tax_bps") or 0),
+            "launchpad": bool(pool_meta.get("launchpad") or False),
+            "rug": bool(pool_meta.get("rug") or False),
+            "dead": bool(pool_meta.get("dead") or False),
         }
         return bars, meta
 
