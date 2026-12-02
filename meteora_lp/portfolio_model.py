@@ -48,41 +48,24 @@ class PortfolioPolicy(nn.Module):
         self.value_head = nn.Linear(d, 1)
         self.cand_head = nn.Linear(d, 1)
 
-    # Seuil minimal d'edge de fees pour autoriser une ouverture. C'est une
-    # contrainte de risque, pas un choix de pool : le modele reste libre de
-    # choisir le pool et de ne pas ouvrir.
-    OPEN_FEE_MIN = 5e-5
-    OPEN_VOL_MAX = 0.12
-    OPEN_TAX_MAX = 0.3
+    @staticmethod
+    def action_mask(glob: torch.Tensor) -> torch.Tensor:
+        """Actions structurellement valides selon la position courante.
 
-    @classmethod
-    def action_mask(cls, glob: torch.Tensor, cand: torch.Tensor | None = None) -> torch.Tensor:
-        """Actions valides selon la position courante.
-
-        - pas de position : open(1) si un candidat a un edge suffisant, sinon
-          withdraw(3) ;
+        - pas de position : open(1) ou withdraw(3) ;
         - en range : keep(0) ou withdraw(3) ;
-        - hors range : reposition(1), switch(2) si un candidat est ok, ou
-          withdraw(3).
+        - hors range : reposition(1), switch(2) ou withdraw(3).
+
+        Aucun filtre fees/vol/taxe ici : c'est l'oracle/PPO qui apprend ces
+        choix. Le masque ne fait que supprimer les actions impossibles.
         """
         has = glob[:, 0] > 0.5
         inr = glob[:, 1] > 0.5
         mask = torch.zeros((glob.shape[0], 4), dtype=torch.bool, device=glob.device)
-        if cand is None:
-            any_ok = torch.ones(glob.shape[0], dtype=torch.bool, device=glob.device)
-        else:
-            fees = cand[:, :, 15]
-            vol4 = cand[:, :, 4]
-            tax = cand[:, :, 10]
-            dead = cand[:, :, 12] > 0.5
-            launch = cand[:, :, 11] > 0.5
-            ok = ((fees > cls.OPEN_FEE_MIN) & ~dead & ~launch
-                  & (tax < cls.OPEN_TAX_MAX) & (vol4 < cls.OPEN_VOL_MAX))
-            any_ok = ok.any(dim=1)
-        mask[:, 0] = has & inr
-        mask[:, 1] = ((~has) & any_ok) | (has & ~inr)
-        mask[:, 2] = has & ~inr & any_ok
-        mask[:, 3] = True
+        mask[:, 0] = has & inr   # keep seulement en range
+        mask[:, 1] = True        # open si pas de position, reposition sinon
+        mask[:, 2] = has         # switch seulement si une position existe
+        mask[:, 3] = True        # withdraw toujours possible
         return mask
 
     def forward(self, cand: torch.Tensor, glob: torch.Tensor) -> PolicyOutput:
@@ -95,7 +78,7 @@ class PortfolioPolicy(nn.Module):
         cand_logits = self.cand_head(ce).squeeze(-1)
         # stabilite numerique : evite les NaN dans Categorical
         type_logits = torch.nan_to_num(self.type_head(ctx), nan=0.0).clamp(-30, 30)
-        type_logits = type_logits.masked_fill(~self.action_mask(glob, cand), -1e9)
+        type_logits = type_logits.masked_fill(~self.action_mask(glob), -1e9)
         return PolicyOutput(
             type_logits=type_logits,
             cand_logits=torch.nan_to_num(cand_logits, nan=0.0).clamp(-30, 30),

@@ -99,7 +99,7 @@ def main():
         if not path.exists():
             continue
         ck = torch.load(path, map_location="cpu", weights_only=False)
-        model = PortfolioPolicy()
+        model = PortfolioPolicy(d=ck.get("config", {}).get("d", 548))
         model.load_state_dict(ck["state_dict"])
         model.to(device).eval()
         rows[name] = run_policy(panels, model, device)

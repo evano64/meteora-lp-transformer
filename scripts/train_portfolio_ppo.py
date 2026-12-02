@@ -47,6 +47,11 @@ def parse_args():
     ap.add_argument("--ppo-epochs", type=int, default=2)
     ap.add_argument("--minibatch", type=int, default=2048)
     ap.add_argument("--ent-coef", type=float, default=0.02)
+    ap.add_argument("--d-model", type=int, default=548)
+    ap.add_argument("--reward-mode", choices=("capital", "hedged"), default="capital")
+    ap.add_argument("--reward-scale", type=float, default=1.0)
+    ap.add_argument("--reward-clip", type=float, default=2.0)
+    ap.add_argument("--ret-clip", type=float, default=20.0)
     ap.add_argument("--vf-coef", type=float, default=0.5)
     ap.add_argument("--bc-panels", type=int, default=512)
     ap.add_argument("--bc-epochs", type=int, default=8)
@@ -156,17 +161,18 @@ def run_bc(model, ds, device, args, out):
             opt.zero_grad(); loss.backward(); torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0); opt.step()
             tot += float(loss.detach())
         print(f"BC epoch {epoch+1}/{args.bc_epochs} loss={tot/max(1,(n+1023)//1024):.4f}", flush=True)
-    torch.save({"state_dict": model.state_dict(), "config": {"params": model.param_count()}}, out / "bc.pt")
+    torch.save({"state_dict": model.state_dict(),
+                "config": {"d": args.d_model, "params": model.param_count()}}, out / "bc.pt")
 
 
 @torch.no_grad()
-def evaluate_policy(model, panels, device, horizon: int = 288):
+def evaluate_policy(model, panels, device, horizon: int = 288, reward_mode: str = "capital"):
     """Evaluation deterministe sur des panels tenus a l'ecart.
 
     Metrique principale = equite finale moyenne (1.0 = capital initial).
     Le score de selection est le rendement net moins la moitie du drawdown.
     """
-    env = VecPortfolioEnv(panels)
+    env = VecPortfolioEnv(panels, reward_mode=reward_mode)
     cand, glob = env.reset()
     infos = [e.info() for e in env.envs]
     for t in range(horizon):
@@ -197,6 +203,7 @@ def evaluate_policy(model, panels, device, horizon: int = 288):
         "switches": float(np.mean([i["switches"] for i in infos])),
         "out_steps": float(np.mean([i["out_steps"] for i in infos])),
         "fees": float(np.mean([i["fees"] for i in infos])),
+        "hedged": float(np.mean([i.get("hedged", 0.0) for i in infos])),
     }
 
 
@@ -241,7 +248,7 @@ def main():
         val_panels = [ds_val[i] for i in range(len(ds_val))]
         print("panels train", len(ds_train), "val", len(ds_val), flush=True)
 
-    model = PortfolioPolicy().to(device)
+    model = PortfolioPolicy(d=args.d_model).to(device)
     out = args.out; out.mkdir(parents=True, exist_ok=True)
     if args.init is not None and args.init.exists():
         ck = torch.load(args.init, map_location="cpu", weights_only=False)
@@ -256,10 +263,11 @@ def main():
     best_score = -1e9
     last_val = {}
     if val_panels is not None:
-        base = evaluate_policy(model, val_panels, device, args.horizon)
+        base = evaluate_policy(model, val_panels, device, args.horizon, args.reward_mode)
         print("VAL baseline", json.dumps(base), flush=True)
         last_val = {f"val_{k}": v for k, v in base.items()}
-        torch.save({"state_dict": model.state_dict(), "config": {"params": model.param_count()},
+        torch.save({"state_dict": model.state_dict(),
+                    "config": {"d": args.d_model, "params": model.param_count()},
                     "iteration": 0, "val": base}, out / "best.pt")
         best_score = base["score"]
         (out / "best.json").write_text(json.dumps(base, indent=1))
@@ -273,7 +281,7 @@ def main():
         last_good = {k: v.detach().clone() for k, v in model.state_dict().items()}
         idx = np.random.choice(len(ds_train), size=args.batch, replace=False)
         panels = [ds_train[int(i)] for i in idx]
-        env = VecPortfolioEnv(panels)
+        env = VecPortfolioEnv(panels, reward_mode=args.reward_mode)
         cand, glob = env.reset()
         T, B = args.horizon, args.batch
         cands = np.zeros((T, B, cand.shape[1], cand.shape[2]), np.float32)
@@ -291,14 +299,15 @@ def main():
                 acts_w[t] = a_w.cpu().numpy(); acts_s[t] = a_s.cpu().numpy()
                 logps[t] = logp.cpu().numpy(); vals[t] = val.cpu().numpy()
             cand, glob, reward, done, infos = env.step(acts_t[t], acts_c[t], acts_w[t], acts_s[t])
-            rews[t] = np.clip(reward, -2.0, 2.0); dones[t] = done.astype(np.float32)
+            rews[t] = np.clip(reward * args.reward_scale, -args.reward_clip, args.reward_clip)
+            dones[t] = done.astype(np.float32)
         adv = np.zeros_like(rews); last = np.zeros(B, np.float32)
         for t in reversed(range(T)):
             next_val = np.zeros(B, np.float32) if t == T - 1 else vals[t + 1]
             delta = rews[t] + args.gamma * next_val * (1 - dones[t]) - vals[t]
             last = delta + args.gamma * args.gae * (1 - dones[t]) * last
             adv[t] = last
-        ret = np.clip(adv + vals, -20, 20)
+        ret = np.clip(adv + vals, -args.ret_clip, args.ret_clip)
         c = torch.from_numpy(cands.reshape(-1, cands.shape[2], cands.shape[3])).to(device)
         g = torch.from_numpy(globs.reshape(-1, globs.shape[2])).to(device)
         at = torch.from_numpy(acts_t.reshape(-1)).to(device); ac = torch.from_numpy(acts_c.reshape(-1)).to(device)
@@ -352,9 +361,10 @@ def main():
                 "mean_reps": float(np.mean([i["reps"] for i in infos])),
                 "mean_switches": float(np.mean([i["switches"] for i in infos])),
                 "mean_out": float(np.mean([i["out_steps"] for i in infos])),
+                "mean_hedged": float(np.mean([i.get("hedged", 0.0) for i in infos])),
                 "policy_loss": total_loss / max(1, args.ppo_epochs * ((n + args.minibatch - 1) // args.minibatch))}
         if val_panels is not None and (it % args.val_every == 0 or it == 1 or it == args.iterations):
-            val = evaluate_policy(model, val_panels, device, args.horizon)
+            val = evaluate_policy(model, val_panels, device, args.horizon, args.reward_mode)
             last_val = {f"val_{k}": v for k, v in val.items()}
             info.update(last_val)
             if val["score"] > best_score:
@@ -362,6 +372,7 @@ def main():
                 torch.save({"state_dict": model.state_dict(),
                             "config": {"n_candidates_features": cand.shape[2],
                                        "n_global_features": glob.shape[1],
+                                       "d": args.d_model,
                                        "params": model.param_count()},
                             "iteration": it, "val": val}, out / "best.pt")
                 (out / "best.json").write_text(json.dumps({"iteration": it, "val": val}, indent=1))
@@ -373,7 +384,8 @@ def main():
                                                        "total_iterations": args.iterations,
                                                        "device": str(device), "batch": args.batch}, indent=1))
         torch.save({"state_dict": model.state_dict(), "config": {"n_candidates_features": cand.shape[2],
-                    "n_global_features": glob.shape[1], "params": model.param_count()}, "iteration": it}, out / "model.pt")
+                    "n_global_features": glob.shape[1], "d": args.d_model,
+                    "params": model.param_count()}, "iteration": it}, out / "model.pt")
         print(json.dumps(info), flush=True)
         if args.max_minutes and time.time() - start > args.max_minutes * 60:
             print("time limit", flush=True); break

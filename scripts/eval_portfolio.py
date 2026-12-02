@@ -30,7 +30,7 @@ OUT = ROOT / "runs" / "portfolio_eval_raw"
 
 def load_model(path, device):
     ck = torch.load(path, map_location="cpu", weights_only=False)
-    m = PortfolioPolicy()
+    m = PortfolioPolicy(d=ck.get("config", {}).get("d", 548))
     m.load_state_dict(ck["state_dict"])
     m.to(device).eval()
     return m, ck

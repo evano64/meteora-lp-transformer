@@ -105,8 +105,9 @@ class PanelDataset:
 
 
 class PortfolioEnv:
-    def __init__(self, panel: dict, seed: int = 0):
+    def __init__(self, panel: dict, seed: int = 0, reward_mode: str = "capital"):
         self.rng = np.random.default_rng(seed)
+        self.reward_mode = reward_mode
         self.open = np.asarray(panel["open"], np.float32)
         self.high = np.asarray(panel["high"], np.float32)
         self.low = np.asarray(panel["low"], np.float32)
@@ -138,6 +139,10 @@ class PortfolioEnv:
         self.switches = 0
         self.out_steps = 0
         self.fees_earned = 0.0
+        self.prev_price = float(self.close[0, min(WARMUP, BARS - 1)])
+        self.prev_tokens = 0.0
+        self.pending_action_cost = 0.0
+        self.hedged_total = 0.0
         return self.observe()
 
     def _pos_value(self, price):
@@ -177,7 +182,8 @@ class PortfolioEnv:
         tax = L * unit_x * price * self.tax[pool]
         cost = capital * TRADE_COST_BPS / 10_000.0
         self.cash -= capital + tax + cost
-        self.pos = {"pool": pool, "pa": pa, "pb": pb, "L": L, "width": width, "side": side}
+        self.pos = {"pool": pool, "pa": pa, "pb": pb, "L": L, "width": width,
+                    "side": side, "open_t": self.t}
         self.pool = pool
         self.turnover += 1.0
 
@@ -205,38 +211,76 @@ class PortfolioEnv:
     def _update(self):
         if self.t >= BARS:
             return 0.0
+        inr = False
+        price = float(self.close[self.pool, self.t]) if self.pos is not None else 0.0
         if self.pos is not None:
-            price = float(self.close[self.pool, self.t])
+            inr = self.pos["pa"] <= price <= self.pos["pb"]
             val = self._pos_value(price)
-            fee_rate = min(0.2, val / _safe(self.tvl_sol[self.pool] + val, 1.0))
-            fees = fee_rate * float(self.fees[self.pool, max(0, self.t - 1)])
-            self.cash += fees
-            self.fees_earned += fees
-        self.equity = self.cash + (self._pos_value(float(self.close[self.pool, self.t])) if self.pos is not None else 0.0)
+            # Une position hors range ne gagne plus de fees : elle est 100 %
+            # dans un seul token. C'est le comportement CL standard.
+            if inr:
+                fee_rate = min(0.2, val / _safe(self.tvl_sol[self.pool] + val, 1.0))
+                fees = fee_rate * float(self.fees[self.pool, max(0, self.t - 1)])
+                self.cash += fees
+                self.fees_earned += fees
+        self.equity = self.cash + (self._pos_value(price) if self.pos is not None else 0.0)
         self.peak = max(self.peak, self.equity)
         self.max_dd = max(self.max_dd, 1.0 - self.equity / max(self.peak, 1e-9))
-        reward = 100.0 * (self.equity / max(self.prev_equity, 1e-9) - 1.0)
+
+        if self.reward_mode == "hedged":
+            hedged = self.equity - self.prev_equity
+            if self.prev_tokens:
+                hedged -= self.prev_tokens * (price - self.prev_price)
+            reward = 100.0 * hedged + 100.0 * self.pending_action_cost
+            self.hedged_total += reward
+        else:
+            reward = 100.0 * (self.equity / max(self.prev_equity, 1e-9) - 1.0)
+            if self.pos is not None:
+                reward += 0.002 if inr else -0.004
+        self.pending_action_cost = 0.0
         self.prev_equity = self.equity
+        self.prev_price = price
         if self.pos is not None:
-            p = float(self.close[self.pool, self.t])
-            inr = self.pos["pa"] <= p <= self.pos["pb"]
-            reward += 0.002 if inr else -0.004
-            if not inr:
-                self.out_steps += 1
-        # Pas de position = pas de PnL, pas de penalite cachee : cash reste
-        # une action neutre et valide.
+            x, _ = _unit_xy(self.pos["pa"], self.pos["pb"], price)
+            self.prev_tokens = self.pos["L"] * x
+        else:
+            self.prev_tokens = 0.0
+        if self.pos is not None and not inr:
+            self.out_steps += 1
         return reward
 
     def step(self, a_type, cand, width, side):
         # action au temps t, puis on avance d'une barre
+        pre_eq = self.cash + (self._pos_value(float(self.close[self.pool, self.t])) if self.pos is not None else 0.0)
         self._apply_action(int(a_type), int(cand), int(width), int(side))
+        price = float(self.close[self.pool if self.pos is not None else 0, self.t])
+        post_eq = self.cash + (self._pos_value(price) if self.pos is not None else 0.0)
+        if self.pos is not None:
+            x, _ = _unit_xy(self.pos["pa"], self.pos["pb"], price)
+            post_tokens = self.pos["L"] * x
+        else:
+            post_tokens = 0.0
+        self.pending_action_cost += post_eq - pre_eq
+        self.prev_equity = post_eq
+        self.prev_price = price
+        self.prev_tokens = post_tokens
         self.t += 1
         if self.t >= BARS:
             done = True
             self.equity = self.cash + (self._pos_value(float(self.close[self.pool, self.t - 1])) if self.pos is not None else 0.0)
-            return self.observe(), 0.0, True, self.info()
+            price_now = float(self.close[self.pool, self.t - 1]) if self.pos is not None else 0.0
+            if self.reward_mode == "hedged":
+                hedged = self.equity - self.prev_equity
+                if self.prev_tokens:
+                    hedged -= self.prev_tokens * (price_now - self.prev_price)
+                reward = 100.0 * hedged + 100.0 * self.pending_action_cost
+                self.hedged_total += reward
+            else:
+                reward = 100.0 * (self.equity / max(self.prev_equity, 1e-9) - 1.0)
+            self.pending_action_cost = 0.0
+            return self.observe(), float(reward), True, self.info()
         reward = self._update()
-        if int(a_type) != 0:
+        if self.reward_mode != "hedged" and int(a_type) != 0:
             reward -= TURNOVER_PENALTY
         if self.pos is not None:
             self.reps += 1 if int(a_type) in (1, 2) else 0
@@ -320,17 +364,20 @@ class PortfolioEnv:
     def info(self):
         return {"equity": float(self.equity), "max_dd": float(self.max_dd),
                 "reps": int(self.reps), "switches": int(self.switches),
-                "out_steps": int(self.out_steps), "fees": float(self.fees_earned)}
+                "out_steps": int(self.out_steps), "fees": float(self.fees_earned),
+                "hedged": float(self.hedged_total)}
 
 
 class VecPortfolioEnv:
-    def __init__(self, panels: list[dict]):
-        self.envs = [PortfolioEnv(p, seed=i) for i, p in enumerate(panels)]
+    def __init__(self, panels: list[dict], reward_mode: str = "capital"):
+        self.reward_mode = reward_mode
+        self.envs = [PortfolioEnv(p, seed=i, reward_mode=reward_mode) for i, p in enumerate(panels)]
         self.n = len(self.envs)
 
     def reset(self, panels: list[dict] | None = None):
         if panels is not None:
-            self.envs = [PortfolioEnv(p, seed=i) for i, p in enumerate(panels)]
+            self.envs = [PortfolioEnv(p, seed=i, reward_mode=self.reward_mode)
+                         for i, p in enumerate(panels)]
             self.n = len(self.envs)
         obs = [e.reset() for e in self.envs]
         return (np.stack([o[0] for o in obs]), np.stack([o[1] for o in obs]))
