@@ -1,5 +1,9 @@
 # Eval reelle raw — resultats non valides (2026-12-02)
 
+> Le test per-pool valide est dans
+> `reports/portfolio_real_per_pool_2026-12-02/`. Il confirme l'absence d'edge
+> robuste : mediane 0 %, moyenne 4 Go -0.41 %.
+
 ## Entrainement termine
 
 Run `portfolio_ppo_clean_1_5m` : **2000 / 2000** iterations, 1 536 060 parametres,
