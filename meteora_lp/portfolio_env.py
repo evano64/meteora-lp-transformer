@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import math
+import multiprocessing as mp
 import pathlib
 from collections import defaultdict
 
@@ -393,6 +394,126 @@ class VecPortfolioEnv:
             obs.append(o); rews.append(r); dones.append(d); infos.append(info)
         return (np.stack([o[0] for o in obs]), np.stack([o[1] for o in obs]),
                 np.asarray(rews, np.float32), np.asarray(dones, bool), infos)
+
+
+class SubprocPortfolioEnv:
+    """VecPortfolioEnv distribue sur plusieurs process CPU.
+
+    Le main process garde le modele/PPO sur GPU ; les workers ne font que
+    stepper les environnements NumPy. Les panels sont envoyes au reset.
+    """
+
+    def __init__(self, panels: list[dict], reward_mode: str = "capital",
+                 n_workers: int = 8):
+        self.reward_mode = reward_mode
+        self.n_workers = max(1, int(n_workers))
+        self.ctx = mp.get_context("spawn")
+        self.pipes: list = []
+        self.procs: list = []
+        self.chunks: list[np.ndarray] = []
+        self.n = 0
+        self._start(panels)
+
+    def _start(self, panels: list[dict]):
+        self.panels = panels
+        self.n = len(panels)
+        chunks = np.array_split(np.arange(self.n), self.n_workers)
+        self.chunks = [c for c in chunks if len(c) > 0]
+        obs = []
+        for chunk in self.chunks:
+            parent, child = self.ctx.Pipe()
+            sub = [panels[int(i)] for i in chunk]
+            proc = self.ctx.Process(target=_portfolio_worker,
+                                    args=(child, sub, self.reward_mode), daemon=True)
+            proc.start()
+            child.close()
+            self.pipes.append(parent)
+            self.procs.append(proc)
+            msg = parent.recv()
+            if msg[0] != "ready":
+                raise RuntimeError(f"worker init failed: {msg[0]}")
+            obs.append(msg[1])
+        self._obs = (np.concatenate([o[0] for o in obs], axis=0),
+                     np.concatenate([o[1] for o in obs], axis=0))
+
+    def reset(self, panels: list[dict] | None = None):
+        if panels is not None:
+            if len(panels) != self.n:
+                self.close()
+                self._start(panels)
+                return self._obs
+            self.panels = panels
+        obs = []
+        for pipe, chunk in zip(self.pipes, self.chunks):
+            sub = None if panels is None else [panels[int(i)] for i in chunk]
+            pipe.send(("reset", sub))
+            msg = pipe.recv()
+            if msg[0] != "ok":
+                raise RuntimeError(f"worker reset failed: {msg[0]}")
+            obs.append(msg[1])
+        self._obs = (np.concatenate([o[0] for o in obs], axis=0),
+                     np.concatenate([o[1] for o in obs], axis=0))
+        return self._obs
+
+    def observe(self):
+        return self._obs
+
+    def step(self, types, cands, widths, sides):
+        obs, rews, dones, infos = [], [], [], []
+        start = 0
+        for pipe, chunk in zip(self.pipes, self.chunks):
+            n = len(chunk)
+            sl = slice(start, start + n)
+            pipe.send(("step", (np.asarray(types[sl]), np.asarray(cands[sl]),
+                                np.asarray(widths[sl]), np.asarray(sides[sl]))))
+            msg = pipe.recv()
+            if msg[0] != "ok":
+                raise RuntimeError(f"worker step failed: {msg[0]}")
+            c, g, r, d, i = msg[1]
+            obs.append((c, g)); rews.append(r); dones.append(d); infos.extend(i)
+            start += n
+        self._obs = (np.concatenate([o[0] for o in obs], axis=0),
+                     np.concatenate([o[1] for o in obs], axis=0))
+        return (self._obs[0], self._obs[1],
+                np.concatenate(rews, axis=0), np.concatenate(dones, axis=0), infos)
+
+    def close(self):
+        for pipe in self.pipes:
+            try:
+                pipe.send(("close",))
+            except Exception:
+                pass
+        for proc in self.procs:
+            proc.join(timeout=2)
+            if proc.is_alive():
+                proc.terminate()
+        self.pipes.clear(); self.procs.clear(); self.chunks.clear()
+
+    def __del__(self):
+        try:
+            self.close()
+        except Exception:
+            pass
+
+
+def _portfolio_worker(conn, panels: list[dict], reward_mode: str):
+    env = VecPortfolioEnv(panels, reward_mode=reward_mode)
+    conn.send(("ready", env.observe()))
+    while True:
+        try:
+            cmd = conn.recv()
+        except EOFError:
+            break
+        if cmd[0] == "close":
+            break
+        if cmd[0] == "reset":
+            obs = env.reset(cmd[1])
+            conn.send(("ok", obs))
+        elif cmd[0] == "step":
+            out = env.step(*cmd[1])
+            conn.send(("ok", out))
+        else:
+            conn.send(("error", f"unknown {cmd[0]}"))
 
 
 class RealPanelDataset:

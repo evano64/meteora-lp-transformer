@@ -23,7 +23,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from meteora_lp.portfolio_env import (  # noqa: E402
     BARS, WARMUP, PanelDataset, PanelSubset, RealPanelDataset, MixedPanelDataset,
-    VecPortfolioEnv,
+    SubprocPortfolioEnv, VecPortfolioEnv,
 )
 from meteora_lp.portfolio_model import PortfolioPolicy  # noqa: E402
 
@@ -48,6 +48,9 @@ def parse_args():
     ap.add_argument("--minibatch", type=int, default=2048)
     ap.add_argument("--ent-coef", type=float, default=0.02)
     ap.add_argument("--d-model", type=int, default=548)
+    ap.add_argument("--env-workers", type=int, default=0)
+    ap.add_argument("--resume", type=pathlib.Path, default=None)
+    ap.add_argument("--save-every", type=int, default=5)
     ap.add_argument("--reward-mode", choices=("capital", "hedged"), default="capital")
     ap.add_argument("--reward-scale", type=float, default=1.0)
     ap.add_argument("--reward-clip", type=float, default=2.0)
@@ -250,7 +253,14 @@ def main():
 
     model = PortfolioPolicy(d=args.d_model).to(device)
     out = args.out; out.mkdir(parents=True, exist_ok=True)
-    if args.init is not None and args.init.exists():
+    resume_ck = None
+    start_iter = 0
+    if args.resume is not None and args.resume.exists():
+        resume_ck = torch.load(args.resume, map_location="cpu", weights_only=False)
+        model.load_state_dict(resume_ck["state_dict"])
+        start_iter = int(resume_ck.get("iteration") or 0)
+        print("resume", args.resume, "iteration", start_iter, flush=True)
+    elif args.init is not None and args.init.exists():
         ck = torch.load(args.init, map_location="cpu", weights_only=False)
         model.load_state_dict(ck["state_dict"])
         print("init", args.init, flush=True)
@@ -258,17 +268,30 @@ def main():
         run_bc(model, ds_train, device, args, out)
     print("params", model.param_count(), flush=True)
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
+    if resume_ck is not None and "optimizer" in resume_ck:
+        opt.load_state_dict(resume_ck["optimizer"])
+        print("optimizer resumed", flush=True)
     history = (out / "history.jsonl").open("a")
     start = time.time()
     best_score = -1e9
     last_val = {}
-    if val_panels is not None:
+    if resume_ck is not None:
+        bp = out / "best.json"
+        if bp.exists():
+            b = json.loads(bp.read_text()); v = b.get("val") or b
+            last_val = {f"val_{k}": v.get(k) for k in
+                        ("n","equity","median_equity","ret_pct","median_ret_pct",
+                         "std_ret_pct","worst5_ret_pct","positive_pct","dd_pct",
+                         "score","reps","switches","out_steps","fees","hedged")}
+            best_score = float(v.get("score") or -1e9)
+        print("resume best_score", best_score, flush=True)
+    elif val_panels is not None:
         base = evaluate_policy(model, val_panels, device, args.horizon, args.reward_mode)
         print("VAL baseline", json.dumps(base), flush=True)
         last_val = {f"val_{k}": v for k, v in base.items()}
         torch.save({"state_dict": model.state_dict(),
                     "config": {"d": args.d_model, "params": model.param_count()},
-                    "iteration": 0, "val": base}, out / "best.pt")
+                    "iteration": start_iter, "val": base}, out / "best.pt")
         best_score = base["score"]
         (out / "best.json").write_text(json.dumps(base, indent=1))
     if args.bc_only:
@@ -276,14 +299,21 @@ def main():
                                                     "params": model.param_count()}))
         print("BC-ONLY DONE", out, flush=True)
         return
-    for it in range(1, args.iterations + 1):
+    env = None
+    for it in range(start_iter + 1, args.iterations + 1):
         # snapshot pour restaurer si une update produit des poids non finis
         last_good = {k: v.detach().clone() for k, v in model.state_dict().items()}
         idx = np.random.choice(len(ds_train), size=args.batch, replace=False)
         panels = [ds_train[int(i)] for i in idx]
-        env = VecPortfolioEnv(panels, reward_mode=args.reward_mode)
-        cand, glob = env.reset()
-        T, B = args.horizon, args.batch
+        if env is None:
+            env = (SubprocPortfolioEnv(panels, reward_mode=args.reward_mode,
+                                       n_workers=args.env_workers)
+                   if args.env_workers > 0
+                   else VecPortfolioEnv(panels, reward_mode=args.reward_mode))
+            cand, glob = env.reset(panels)
+        else:
+            cand, glob = env.reset(panels)
+        T, B = args.horizon, len(panels)
         cands = np.zeros((T, B, cand.shape[1], cand.shape[2]), np.float32)
         globs = np.zeros((T, B, glob.shape[1]), np.float32)
         acts_t = np.zeros((T, B), np.int64); acts_c = np.zeros((T, B), np.int64)
@@ -386,9 +416,17 @@ def main():
         torch.save({"state_dict": model.state_dict(), "config": {"n_candidates_features": cand.shape[2],
                     "n_global_features": glob.shape[1], "d": args.d_model,
                     "params": model.param_count()}, "iteration": it}, out / "model.pt")
+        if it % max(1, args.save_every) == 0 or it == args.iterations:
+            torch.save({"state_dict": model.state_dict(), "optimizer": opt.state_dict(),
+                        "config": {"n_candidates_features": cand.shape[2],
+                                   "n_global_features": glob.shape[1], "d": args.d_model,
+                                   "params": model.param_count()},
+                        "iteration": it}, out / "latest.pt")
         print(json.dumps(info), flush=True)
         if args.max_minutes and time.time() - start > args.max_minutes * 60:
             print("time limit", flush=True); break
+    if env is not None and hasattr(env, "close"):
+        env.close()
     (out / "done.json").write_text(json.dumps({"done": True, "params": model.param_count()}))
     print("DONE", out, flush=True)
 
