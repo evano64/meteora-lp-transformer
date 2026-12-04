@@ -37,15 +37,24 @@ Un second test a été ajouté le 2026-12-04 : `reports/real_k5_aligned_2026-12-
 Il évalue le même checkpoint dans le format d'entraînement, avec 5 pools réels
 timestamp-alignés (même timestamp exact de départ, même grille 5 min).
 
-- `reserved70_random` : 24 panels, **NET_t5 +38,99 %**, médiane +12,82 %, 83,3 % positifs.
-- `eval300_random` : 182 panels, **NET_t5 +46,67 %**, médiane +24,47 %, 76,9 % positifs.
-- K=1 sur les mêmes fenêtres : +7,11 % / +5,15 %.
-- Baselines volume/fee/TVL : +10,20 % au mieux sur le strict, +2,32 % sur eval300.
+**Correction importante** : l'environnement créditait les fees de la barre
+déjà observée après l'entrée au close (lookahead d'une barre). Les premiers
+chiffres K=5 (+38,99 % / +46,67 %) étaient gonflés. L'environnement est corrigé
+depuis (`fee_lag=0`, test de régression), et les résultats valides sont :
 
-Donc le per-pool K=1 reste N0, mais le format K=5 aligné est positif. Les deux
-tests ne mesurent pas la même chose ; le K=5 est le format d'entraînement, mais
-il ne couvre que 24 fenêtres strictes (biais de sélection). Il ne suffit pas à
-valider le live à lui seul.
+- `reserved70_random` : 24 panels, **NET_t5 +26,28 %**, médiane +12,40 %, 75,0 % positifs.
+- `eval300_random` : 182 panels, **NET_t5 +42,33 %**, médiane +15,97 %, 75,3 % positifs.
+- `latest` 2896 : +46,97 % / +51,31 %.
+- test large all-real : 6 297 panels, **+15,20 % panel-level**, **+6,69 % window-level**.
+- K=1 sur les mêmes fenêtres : +6,90 % / +4,38 %.
+- Baselines volume/fee/TVL : +10,92 % au mieux sur le strict, +2,44 % sur eval300.
+
+Donc le per-pool K=1 reste N0, mais le format K=5 aligné reste positif après
+correction. Les deux tests ne mesurent pas la même chose ; le K=5 est le format
+d'entraînement, mais il ne couvre que 24 fenêtres strictes (biais de sélection).
+Il ne suffit pas à valider le live à lui seul. Le modèle actuel a en plus été
+entraîné avec le lookahead : il faut le retrainer sur v3 avec l'environnement
+corrigé avant de conclure.
 
 ## Verdict
 

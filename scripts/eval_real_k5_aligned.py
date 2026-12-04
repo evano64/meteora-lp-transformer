@@ -12,6 +12,9 @@ Deux variantes :
 
 Le modele est evalue panel par panel, puis on agrege le `NET_t5` (moyenne
 trimmee 5-95 %) comme dans le test per-pool.
+
+`fee_lag=0` par defaut : les fees encaissees sont celles de la barre suivante.
+`--fee-lag 1` reproduit l'ancien lookahead d'une barre.
 """
 from __future__ import annotations
 
