@@ -1,0 +1,26 @@
+{
+ "generator": "synthetic_v3",
+ "episodes_requested": 5750000,
+ "k": 5,
+ "shards": 16,
+ "episodes": 5750000,
+ "dirs": [
+  "/home/legrandmonarqque/meteora-data/synthetic_v3_500gb/shard_00",
+  "/home/legrandmonarqque/meteora-data/synthetic_v3_500gb/shard_01",
+  "/home/legrandmonarqque/meteora-data/synthetic_v3_500gb/shard_02",
+  "/home/legrandmonarqque/meteora-data/synthetic_v3_500gb/shard_03",
+  "/home/legrandmonarqque/meteora-data/synthetic_v3_500gb/shard_04",
+  "/home/legrandmonarqque/meteora-data/synthetic_v3_500gb/shard_05",
+  "/home/legrandmonarqque/meteora-data/synthetic_v3_500gb/shard_06",
+  "/home/legrandmonarqque/meteora-data/synthetic_v3_500gb/shard_07",
+  "/home/legrandmonarqque/meteora-data/synthetic_v3_500gb/shard_08",
+  "/home/legrandmonarqque/meteora-data/synthetic_v3_500gb/shard_09",
+  "/home/legrandmonarqque/meteora-data/synthetic_v3_500gb/shard_10",
+  "/home/legrandmonarqque/meteora-data/synthetic_v3_500gb/shard_11",
+  "/home/legrandmonarqque/meteora-data/synthetic_v3_500gb/shard_12",
+  "/home/legrandmonarqque/meteora-data/synthetic_v3_500gb/shard_13",
+  "/home/legrandmonarqque/meteora-data/synthetic_v3_500gb/shard_14",
+  "/home/legrandmonarqque/meteora-data/synthetic_v3_500gb/shard_15"
+ ],
+ "elapsed_s": 3188.4
+}
