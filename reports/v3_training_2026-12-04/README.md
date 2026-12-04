@@ -35,6 +35,12 @@ Première validation PPO (iteration 25) : `val_net_t5 = +8,20 %`,
 `val_equity = 1,365`, 4,6 repositionnements et 1,8 switches par épisode.
 La politique ouvre donc toujours des positions et progresse.
 
+## Reprise du 2026-12-04 23:37
+
+Le service a ete reactive et a repris `latest.pt` a l'iteration **690**.
+A 23:40, le run etait a l'iteration **696 / 2 896**, avec un rythme de ~7,1 s
+par iteration, soit une ETA d'environ **4 h 20** (~04:00).
+
 ## Pause du 2026-12-04 20:49
 
 Entrainement arrete proprement a l'iteration **691 / 2 896** (23,9 %).
