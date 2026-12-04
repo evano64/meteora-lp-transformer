@@ -107,9 +107,14 @@ class PanelDataset:
 
 
 class PortfolioEnv:
-    def __init__(self, panel: dict, seed: int = 0, reward_mode: str = "capital"):
+    def __init__(self, panel: dict, seed: int = 0, reward_mode: str = "capital",
+                 fee_lag: int = 0):
         self.rng = np.random.default_rng(seed)
         self.reward_mode = reward_mode
+        # fee_lag=0 : on encaisse les fees de la barre SUIVANTE (pas de
+        # lookahead). fee_lag=1 reproduit l'ancien comportement (barre courante
+        # deja observee), qui gonflait les rendements.
+        self.fee_lag = int(fee_lag)
         self.open = np.asarray(panel["open"], np.float32)
         self.high = np.asarray(panel["high"], np.float32)
         self.low = np.asarray(panel["low"], np.float32)
@@ -222,7 +227,8 @@ class PortfolioEnv:
             # dans un seul token. C'est le comportement CL standard.
             if inr:
                 fee_rate = min(0.2, val / _safe(self.tvl_sol[self.pool] + val, 1.0))
-                fees = fee_rate * float(self.fees[self.pool, max(0, self.t - 1)])
+                fee_idx = min(BARS - 1, max(0, self.t - self.fee_lag))
+                fees = fee_rate * float(self.fees[self.pool, fee_idx])
                 self.cash += fees
                 self.fees_earned += fees
         self.equity = self.cash + (self._pos_value(price) if self.pos is not None else 0.0)

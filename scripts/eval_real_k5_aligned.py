@@ -80,8 +80,8 @@ def make_panel(ds: RealBarsDataset, ep_idxs: list[int], fee_cap: float | None = 
 
 
 @torch.no_grad()
-def run_panel(panel, model, device):
-    env = PortfolioEnv(panel)
+def run_panel(panel, model, device, fee_lag: int = 0):
+    env = PortfolioEnv(panel, fee_lag=fee_lag)
     cand, glob = env.reset()
     info = env.info()
     chosen = []
@@ -110,8 +110,8 @@ def run_panel(panel, model, device):
     }
 
 
-def run_baseline(panel, policy: str):
-    env = PortfolioEnv(panel)
+def run_baseline(panel, policy: str, fee_lag: int = 0):
+    env = PortfolioEnv(panel, fee_lag=fee_lag)
     env.reset()
     t = env.t
     if policy == "first":
@@ -142,10 +142,12 @@ def run_baseline(panel, policy: str):
     }
 
 
-def evaluate_baselines(panels):
+def evaluate_baselines(panels, fee_lag: int = 0):
     out = {}
     for policy in ("first", "volume", "fee", "fee_tvl"):
-        out[policy] = summarize([run_baseline(item["panel"], policy) for item in panels])
+        out[policy] = summarize([
+            run_baseline(item["panel"], policy, fee_lag=fee_lag) for item in panels
+        ])
     return out
 
 
@@ -159,12 +161,12 @@ def single_pool_panel(panel, i: int):
     return one
 
 
-def evaluate_k1_same(panels, model, device):
+def evaluate_k1_same(panels, model, device, fee_lag: int = 0):
     rows = []
     for item in panels:
         panel = item["panel"]
         for i in range(panel["close"].shape[0]):
-            rows.append(run_panel(single_pool_panel(panel, i), model, device))
+            rows.append(run_panel(single_pool_panel(panel, i), model, device, fee_lag=fee_lag))
     return summarize(rows)
 
 
@@ -268,10 +270,10 @@ def build_top_panels(ds, by_group, pools: set[str], k: int):
     return panels, skipped
 
 
-def evaluate(name, panels, model, device, out_rows=True):
+def evaluate(name, panels, model, device, out_rows=True, fee_lag: int = 0):
     rows = []
     for n, item in enumerate(panels):
-        r = run_panel(item["panel"], model, device)
+        r = run_panel(item["panel"], model, device, fee_lag=fee_lag)
         r.update({"start_ts": item["start_ts"], "epoch": item["epoch"],
                   "half": item["half"], "pools": item["pools"],
                   "kind": item["kind"]})
@@ -292,6 +294,12 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--max-groups", type=int, default=0)
     ap.add_argument("--no-eval300", action="store_true")
+    ap.add_argument("--all-real", action="store_true",
+                    help="ajoute une source large avec tous les pools reels")
+    ap.add_argument("--max-panels", type=int, default=0,
+                    help="limite le nombre de panels random par source (0 = tout)")
+    ap.add_argument("--fee-lag", type=int, default=0,
+                    help="0 = fees de la barre suivante (correct), 1 = ancien lookahead")
     ap.add_argument("--no-top5", action="store_true")
     ap.add_argument("--no-rows", action="store_true")
     ap.add_argument("--no-baselines", action="store_true")
@@ -310,6 +318,8 @@ def main():
     sources = {"reserved70": reserved}
     if not args.no_eval300:
         sources["eval300"] = eval300
+    if args.all_real:
+        sources["all_real"] = set(str(e["pool"]) for e in ds.episodes)
 
     results = {
         "checkpoint": str(args.checkpoint),
@@ -338,20 +348,26 @@ def main():
             subset_groups = {k: subset_groups[k] for k in keys}
         print(source_name, "groups", len(subset_groups), "pools", len(pool_set), flush=True)
         panels, skipped = build_random_panels(ds, subset_groups, pool_set, args.k, args.seed)
+        if args.max_panels and len(panels) > args.max_panels:
+            rng_panels = np.random.default_rng(args.seed + 104729)
+            keep = rng_panels.choice(len(panels), size=args.max_panels, replace=False)
+            panels = [panels[int(i)] for i in sorted(keep)]
         print(source_name, "random panels", len(panels), "skipped", skipped, flush=True)
-        res = evaluate(f"{source_name}_random", panels, model, device, out_rows=not args.no_rows)
+        res = evaluate(f"{source_name}_random", panels, model, device,
+                       out_rows=not args.no_rows, fee_lag=args.fee_lag)
         res["skipped_groups"] = skipped
         if not args.no_baselines:
-            res["baselines"] = evaluate_baselines(panels)
+            res["baselines"] = evaluate_baselines(panels, fee_lag=args.fee_lag)
         if args.compare_k1:
             print(source_name, "K=1 same windows", flush=True)
-            res["k1_same"] = evaluate_k1_same(panels, model, device)
+            res["k1_same"] = evaluate_k1_same(panels, model, device, fee_lag=args.fee_lag)
         results["sources"][f"{source_name}_random"] = res
 
         if not args.no_top5:
             panels_top, skipped_top = build_top_panels(ds, subset_groups, pool_set, args.k)
             print(source_name, "top5 panels", len(panels_top), "skipped", skipped_top, flush=True)
-            res_top = evaluate(f"{source_name}_top5", panels_top, model, device, out_rows=not args.no_rows)
+            res_top = evaluate(f"{source_name}_top5", panels_top, model, device,
+                               out_rows=not args.no_rows, fee_lag=args.fee_lag)
             res_top["skipped_groups"] = skipped_top
             results["sources"][f"{source_name}_top5"] = res_top
 

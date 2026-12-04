@@ -57,8 +57,11 @@ def stack_panels(panels: list[dict]):
 
 
 class BatchedPortfolioEnv:
-    def __init__(self, panels: list[dict], reward_mode: str = "capital"):
+    def __init__(self, panels: list[dict], reward_mode: str = "capital",
+                 fee_lag: int = 0):
         self.reward_mode = reward_mode
+        # Voir PortfolioEnv : 0 = fees de la barre suivante, 1 = ancien lookahead.
+        self.fee_lag = int(fee_lag)
         self.panels = panels
         self._load(panels)
 
@@ -229,7 +232,8 @@ class BatchedPortfolioEnv:
         val, x = self._pos_value(price)
         pool_safe = self._pool_safe()
         fee_rate = np.minimum(0.2, val / np.maximum(self.tvl[self.rows, pool_safe] + val, 1e-12))
-        fees = np.where(m & inr, fee_rate * self.fees[self.rows, pool_safe, max(0, t - 1)], 0.0)
+        fee_idx = np.clip(t - self.fee_lag, 0, self.T - 1)
+        fees = np.where(m & inr, fee_rate * self.fees[self.rows, pool_safe, fee_idx], 0.0)
         self.cash += fees
         self.fees_earned += fees
         self.equity = self.cash + np.where(m, val, 0.0)
