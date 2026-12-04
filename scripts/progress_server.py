@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ROOT = pathlib.Path("/home/legrandmonarqque/meteora-lp-transformer")
 DATA_DIRS = [pathlib.Path("/data/meteora"), pathlib.Path("/home/legrandmonarqque/meteora-data")]
 BYTES_PER_EPISODE = 87_000
-LAST = {"t": None, "sizes": {}, "sectors": {}}
+LAST = {"t": None, "sizes": {}, "sectors": {}, "cpu": None, "proc": {}}
 RUN_GLOB = "runs/**/progress.json"
 STATUS_GLOB = "runs/**/status.json"
 
@@ -124,11 +124,14 @@ def training_runs(now):
             "val_positive_pct": val.get("val_positive_pct"),
             "val_reps": val.get("val_reps"), "val_switches": val.get("val_switches"),
             "val_hedged": val.get("val_hedged"),
+            "val_net_t5": val.get("val_net_t5_pct"),
+            "train_net_t5": raw.get("train_net_t5_pct"),
             "train_equity": raw.get("mean_equity"), "train_hedged": raw.get("mean_hedged"),
             "train_reps": raw.get("mean_reps"), "train_switches": raw.get("mean_switches"),
             "train_out": raw.get("mean_out"), "policy_loss": raw.get("policy_loss"),
             "best_iteration": best_it, "best_equity": (best or {}).get("equity"),
             "best_score": (best or {}).get("score"),
+            "best_net_t5": (best or {}).get("net_t5_pct"),
             "params": raw.get("params") or (best or {}).get("params"),
             "batch": raw.get("batch"), "workers": r.get("workers"),
             "mtime": p.stat().st_mtime,
@@ -162,6 +165,7 @@ def training_runs(now):
             "val_score": None, "val_positive_pct": None,
             "val_reps": last.get("repositions_mean"),
             "val_switches": None, "val_hedged": last.get("hedged_return_mean"),
+            "val_net_t5": None, "train_net_t5": None, "best_net_t5": None,
             "train_equity": None, "train_hedged": last.get("hedged_return_mean"),
             "train_reps": last.get("repositions_mean"), "train_switches": None,
             "train_out": None, "policy_loss": last.get("policy_loss"),
@@ -191,6 +195,24 @@ def gpu_stats():
         except Exception:
             pass
     return out
+
+
+def cpu_times():
+    try:
+        parts = open("/proc/stat").readline().split()
+        vals = [int(x) for x in parts[1:]]
+        idle = vals[3] + vals[4]
+        return idle, sum(vals)
+    except Exception:
+        return 0, 0
+
+
+def proc_ticks(pid):
+    try:
+        parts = pathlib.Path(f"/proc/{pid}/stat").read_text().split()
+        return int(parts[13]) + int(parts[14])
+    except Exception:
+        return 0
 
 
 def system_stats():
@@ -302,6 +324,29 @@ def collect():
                               "state": "paused" if stat.startswith("T") else "running",
                               "cmd": cmd[:120]})
 
+    idle, total_cpu = cpu_times()
+    cpu_pct = None
+    if LAST.get("cpu") is not None and dt > 0:
+        idle0, total0 = LAST["cpu"]
+        dtot = total_cpu - total0
+        didle = idle - idle0
+        if dtot > 0:
+            cpu_pct = max(0.0, min(100.0, 100.0 * (1.0 - didle / dtot)))
+    LAST["cpu"] = (idle, total_cpu)
+    clk = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
+    new_proc = {}
+    for p in processes:
+        try:
+            ticks = proc_ticks(int(p["pid"]))
+            old = LAST["proc"].get(int(p["pid"]))
+            if old is not None and dt > 0:
+                p["cpu_now"] = round(max(0.0, 100.0 * (ticks - old) / clk / dt), 1)
+            else:
+                p["cpu_now"] = None
+            new_proc[int(p["pid"])] = ticks
+        except Exception:
+            p["cpu_now"] = None
+    LAST["proc"] = new_proc
     training = training_runs(now)
     primary = training[0] if training else None
     hdd = shutil.disk_usage("/data/meteora") if pathlib.Path("/data/meteora").exists() else shutil.disk_usage("/")
@@ -314,7 +359,7 @@ def collect():
         "training": training, "primary": primary,
         "train_pid": primary.get("pid") if primary else None,
         "train_state": primary.get("status") if primary else "stopped",
-        "gpu": gpu_stats(), "system": system_stats(),
+        "gpu": gpu_stats(), "system": {**system_stats(), "cpu_pct": cpu_pct},
         "disks": {
             "hdd": {"used": hdd.used, "total": hdd.total, "free": hdd.free},
             "ssd": {"used": ssd.used, "total": ssd.total, "free": ssd.free},
@@ -355,6 +400,7 @@ button:hover{background:#30363d}
 <div class="top">
   <span id="primaryPill" class="pill">—</span>
   <span id="gpuPill" class="pill">GPU —</span>
+  <span id="cpuPill" class="pill">CPU —</span>
   <span id="ramPill" class="pill">RAM —</span>
   <button onclick="ctl('pause')">Pause</button>
   <button onclick="ctl('resume')">Reprendre</button>
@@ -388,13 +434,14 @@ function runCard(t){
    <span>val DD</span><b>${num(t.val_dd_pct,2)}%</b>
    <span>val score</span><b>${num(t.val_score,2)}</b>
    <span>val positif</span><b>${num(t.val_positive_pct,1)}%</b>
-   <span>val hedged</span><b>${num(t.val_hedged,2)}</b></div>`:`<div class="kv">
+   <span>val hedged</span><b>${num(t.val_hedged,2)}</b>
+   <span>val NET_t5</span><b>${num(t.val_net_t5,2)}%</b></div>`:`<div class="kv">
    <span>pnl median</span><b>${num(t.pnl_median,2)}%</b>
    <span>net median</span><b>${num(t.net_median,2)}%</b>
    <span>hedged</span><b>${num(t.train_hedged,2)}</b>
    <span>repos</span><b>${num(t.train_reps,1)}</b></div>`;
- const best=(t.best_iteration!=null)?`<div class="small">best #${t.best_iteration} · eq ${num(t.best_equity,4)} · score ${num(t.best_score,2)}</div>`:'';
- const train=(t.train_equity!=null)?`<div class="small">train eq ${num(t.train_equity,4)} · hedged ${num(t.train_hedged,2)} · reps/sw ${num(t.train_reps,1)}/${num(t.train_switches,1)} · out ${num(t.train_out,1)}</div>`:`<div class="small">train hedged ${num(t.train_hedged,2)} · repos ${num(t.train_reps,1)}</div>`;
+ const best=(t.best_iteration!=null)?`<div class="small">best #${t.best_iteration} · eq ${num(t.best_equity,4)} · NET_t5 ${num(t.best_net_t5,2)}% · score ${num(t.best_score,2)}</div>`:'';
+ const train=(t.train_equity!=null)?`<div class="small">train eq ${num(t.train_equity,4)} · NET_t5 ${num(t.train_net_t5,2)}% · hedged ${num(t.train_hedged,2)} · reps/sw ${num(t.train_reps,1)}/${num(t.train_switches,1)} · out ${num(t.train_out,1)}</div>`:`<div class="small">train hedged ${num(t.train_hedged,2)} · repos ${num(t.train_reps,1)}</div>`;
  return `<div class="run ${sc}">
   <div class="head"><div class="name">${t.name}</div><span class="badge ${sc}">${statusText(t.status)}</span></div>
   <div class="meta">${t.kind} · ${t.phase||'—'} · pid ${t.pid??'—'} · ${t.params??'—'} params · batch ${t.batch??'—'} · workers ${t.workers??'—'}</div>
@@ -407,17 +454,20 @@ async function tick(){try{const r=await fetch('/api/status');const d=await r.jso
  const p=d.primary;
  document.getElementById('primaryPill').innerHTML=p?`<span class="${statusClass(p.status)}">${statusText(p.status)}</span> ${p.name}`:'aucun run';
  document.getElementById('gpuPill').textContent='GPU '+(d.gpu.gpu_pct??'—')+'% · VRAM '+(d.gpu.vram_used?fmt(d.gpu.vram_used):'—')+' / '+(d.gpu.vram_total?fmt(d.gpu.vram_total):'—');
- document.getElementById('ramPill').textContent='RAM '+fmt(d.system.ram_used)+' / '+fmt(d.system.ram_total)+' · load '+num(d.system.load1,2);
+ document.getElementById('cpuPill').textContent='CPU '+(d.system.cpu_pct!=null?num(d.system.cpu_pct,1)+'%':'—')+' · load '+num(d.system.load1,2);
+ document.getElementById('ramPill').textContent='RAM '+fmt(d.system.ram_used)+' / '+fmt(d.system.ram_total);
  document.getElementById('sysCards').innerHTML=
-  `<div class="card"><div class="v">${d.gpu.gpu_pct??'—'}%</div><div class="l">GPU busy</div></div>
+  `<div class="card"><div class="v">${p&&p.best_net_t5!=null?num(p.best_net_t5,2)+'%':'—'}</div><div class="l">primary NET_t5 (best)</div></div>
+   <div class="card"><div class="v">${d.gpu.gpu_pct??'—'}%</div><div class="l">GPU busy</div></div>
    <div class="card"><div class="v">${d.gpu.vram_used?fmt(d.gpu.vram_used):'—'}</div><div class="l">VRAM used</div></div>
-   <div class="card"><div class="v">${num(d.system.load1,2)}</div><div class="l">load 1m / ${d.system.cores} cores</div></div>
+   <div class="card"><div class="v">${d.system.cpu_pct!=null?num(d.system.cpu_pct,1)+'%':'—'}</div><div class="l">CPU busy total / ${d.system.cores} cores</div></div>
+   <div class="card"><div class="v">${num(d.system.load1,2)}</div><div class="l">load 1m</div></div>
    <div class="card"><div class="v">${fmt(d.system.ram_used)}</div><div class="l">RAM used / ${fmt(d.system.ram_total)}</div></div>
    <div class="card"><div class="v">${fmt(d.disks.hdd.free)}</div><div class="l">HDD free</div></div>
    <div class="card"><div class="v">${fmt(d.disks.ssd.free)}</div><div class="l">SSD free</div></div>`;
  document.getElementById('runs').innerHTML=(d.training||[]).map(runCard).join('')||'<div class="small">aucun run</div>';
  let h='<tr><th>pid</th><th>state</th><th>elapsed</th><th>cpu</th><th>mem</th><th>rss</th><th>cmd</th></tr>';
- for(const p of d.processes)h+=`<tr><td>${p.pid}</td><td class="${p.state==='paused'?'paused':'running'}">${p.state}</td><td>${p.elapsed}</td><td>${p.cpu}%</td><td>${p.mem}%</td><td>${p.rss_mb} MB</td><td>${p.cmd}</td></tr>`;
+ for(const p of d.processes)h+=`<tr><td>${p.pid}</td><td class="${p.state==='paused'?'paused':'running'}">${p.state}</td><td>${p.elapsed}</td><td>${p.cpu_now!=null?p.cpu_now+'%':p.cpu+'%'}</td><td>${p.mem}%</td><td>${p.rss_mb} MB</td><td>${p.cmd}</td></tr>`;
  document.getElementById('procT').innerHTML=h||'<tr><td>aucun</td></tr>';
  h='<tr><th>run</th><th>taille</th><th>%</th><th>episodes</th><th>MB/s</th><th>ETA</th><th></th></tr>';
  for(const g of d.generation)h+=`<tr><td>${g.name}</td><td>${fmt(g.size)} / ${fmt(g.target)}</td><td>${g.pct.toFixed(1)}%</td><td>${g.episodes_est.toFixed(0)} / ${g.target_episodes}</td><td>${g.mbps.toFixed(1)}</td><td>${g.eta_s>0?Math.round(g.eta_s/60)+' min':'—'}</td><td>${bar(g.pct)}</td></tr>`;

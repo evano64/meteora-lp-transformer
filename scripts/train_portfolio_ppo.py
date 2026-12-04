@@ -26,6 +26,7 @@ from meteora_lp.portfolio_env import (  # noqa: E402
     SubprocPortfolioEnv, VecPortfolioEnv,
 )
 from meteora_lp.portfolio_model import PortfolioPolicy  # noqa: E402
+from meteora_lp.portfolio_batch_env import BatchedPortfolioEnv  # noqa: E402
 
 
 def parse_args():
@@ -49,6 +50,10 @@ def parse_args():
     ap.add_argument("--ent-coef", type=float, default=0.02)
     ap.add_argument("--d-model", type=int, default=548)
     ap.add_argument("--env-workers", type=int, default=0)
+    ap.add_argument("--batched-env", action="store_true")
+    ap.add_argument("--epoch-sampler", action="store_true")
+    ap.add_argument("--train-eval-panels", type=int, default=0)
+    ap.add_argument("--select-metric", choices=("score", "net_t5"), default="score")
     ap.add_argument("--resume", type=pathlib.Path, default=None)
     ap.add_argument("--save-every", type=int, default=5)
     ap.add_argument("--reward-mode", choices=("capital", "hedged"), default="capital")
@@ -168,6 +173,23 @@ def run_bc(model, ds, device, args, out):
                 "config": {"d": args.d_model, "params": model.param_count()}}, out / "bc.pt")
 
 
+class EpochSampler:
+    def __init__(self, n: int, seed: int):
+        self.n = int(n)
+        self.rng = np.random.default_rng(int(seed))
+        self.order = self.rng.permutation(self.n)
+        self.pos = 0
+
+    def next(self, k: int):
+        k = int(k)
+        if self.pos + k > self.n:
+            self.order = self.rng.permutation(self.n)
+            self.pos = 0
+        idx = self.order[self.pos:self.pos + k]
+        self.pos += k
+        return idx
+
+
 @torch.no_grad()
 def evaluate_policy(model, panels, device, horizon: int = 288, reward_mode: str = "capital"):
     """Evaluation deterministe sur des panels tenus a l'ecart.
@@ -191,6 +213,9 @@ def evaluate_policy(model, panels, device, horizon: int = 288, reward_mode: str 
     ret = 100.0 * (eq - 1.0)
     dd_pct = 100.0 * dd
     score = float(ret.mean() - 0.5 * dd_pct.mean())
+    lo, hi = np.percentile(ret, [5, 95])
+    trimmed = ret[(ret >= lo) & (ret <= hi)]
+    net_t5 = float(trimmed.mean()) if trimmed.size else float(ret.mean())
     return {
         "n": int(len(eq)),
         "equity": float(eq.mean()),
@@ -202,6 +227,7 @@ def evaluate_policy(model, panels, device, horizon: int = 288, reward_mode: str 
         "positive_pct": float((ret > 0).mean() * 100.0),
         "dd_pct": float(dd_pct.mean()),
         "score": score,
+        "net_t5_pct": net_t5,
         "reps": float(np.mean([i["reps"] for i in infos])),
         "switches": float(np.mean([i["switches"] for i in infos])),
         "out_steps": float(np.mean([i["out_steps"] for i in infos])),
@@ -251,6 +277,13 @@ def main():
         val_panels = [ds_val[i] for i in range(len(ds_val))]
         print("panels train", len(ds_train), "val", len(ds_val), flush=True)
 
+    train_eval_panels = None
+    if args.train_eval_panels and args.train_eval_panels > 0:
+        rng_te = np.random.default_rng(args.seed + 7717)
+        n_te = min(int(args.train_eval_panels), len(ds_train))
+        train_eval_panels = [ds_train[int(i)] for i in rng_te.choice(len(ds_train), n_te, replace=False)]
+        print("train eval panels", n_te, flush=True)
+
     model = PortfolioPolicy(d=args.d_model).to(device)
     out = args.out; out.mkdir(parents=True, exist_ok=True)
     resume_ck = None
@@ -275,6 +308,7 @@ def main():
     start = time.time()
     best_score = -1e9
     last_val = {}
+    last_train = {}
     if resume_ck is not None:
         bp = out / "best.json"
         if bp.exists():
@@ -283,7 +317,8 @@ def main():
                         ("n","equity","median_equity","ret_pct","median_ret_pct",
                          "std_ret_pct","worst5_ret_pct","positive_pct","dd_pct",
                          "score","reps","switches","out_steps","fees","hedged")}
-            best_score = float(v.get("score") or -1e9)
+            key = "net_t5_pct" if args.select_metric == "net_t5" else "score"
+            best_score = float(v.get(key) or -1e9)
         print("resume best_score", best_score, flush=True)
     elif val_panels is not None:
         base = evaluate_policy(model, val_panels, device, args.horizon, args.reward_mode)
@@ -292,20 +327,28 @@ def main():
         torch.save({"state_dict": model.state_dict(),
                     "config": {"d": args.d_model, "params": model.param_count()},
                     "iteration": start_iter, "val": base}, out / "best.pt")
-        best_score = base["score"]
+        best_score = float(base["net_t5_pct"] if args.select_metric == "net_t5" else base["score"])
         (out / "best.json").write_text(json.dumps(base, indent=1))
     if args.bc_only:
         (out / "done.json").write_text(json.dumps({"done": True, "bc_only": True,
                                                     "params": model.param_count()}))
         print("BC-ONLY DONE", out, flush=True)
         return
+    sampler = EpochSampler(len(ds_train), args.seed + 4242) if args.epoch_sampler else None
     env = None
     for it in range(start_iter + 1, args.iterations + 1):
         # snapshot pour restaurer si une update produit des poids non finis
         last_good = {k: v.detach().clone() for k, v in model.state_dict().items()}
-        idx = np.random.choice(len(ds_train), size=args.batch, replace=False)
+        idx = sampler.next(args.batch) if sampler is not None else np.random.choice(
+            len(ds_train), size=args.batch, replace=False)
         panels = [ds_train[int(i)] for i in idx]
-        if env is None:
+        if args.batched_env:
+            if env is None:
+                env = BatchedPortfolioEnv(panels, reward_mode=args.reward_mode)
+                cand, glob = env.reset(panels)
+            else:
+                cand, glob = env.reset(panels)
+        elif env is None:
             env = (SubprocPortfolioEnv(panels, reward_mode=args.reward_mode,
                                        n_workers=args.env_workers)
                    if args.env_workers > 0
@@ -384,31 +427,54 @@ def main():
                 total_loss += float(loss.detach())
             if bad_step:
                 break
-        eq = np.asarray([info["equity"] for info in infos], np.float32)
-        info = {"iteration": it, "elapsed_s": round(time.time() - start, 1),
-                "mean_reward": float(rews.mean()), "mean_equity": float(eq.mean()),
-                "min_equity": float(eq.min()), "max_equity": float(eq.max()),
-                "mean_reps": float(np.mean([i["reps"] for i in infos])),
-                "mean_switches": float(np.mean([i["switches"] for i in infos])),
-                "mean_out": float(np.mean([i["out_steps"] for i in infos])),
-                "mean_hedged": float(np.mean([i.get("hedged", 0.0) for i in infos])),
-                "policy_loss": total_loss / max(1, args.ppo_epochs * ((n + args.minibatch - 1) // args.minibatch))}
+        if isinstance(infos, dict):
+            eq = np.asarray(infos["equity"], np.float32)
+            info = {"iteration": it, "elapsed_s": round(time.time() - start, 1),
+                    "mean_reward": float(rews.mean()), "mean_equity": float(eq.mean()),
+                    "min_equity": float(eq.min()), "max_equity": float(eq.max()),
+                    "mean_reps": float(infos["reps"].mean()),
+                    "mean_switches": float(infos["switches"].mean()),
+                    "mean_out": float(infos["out_steps"].mean()),
+                    "mean_hedged": float(infos["hedged"].mean()),
+                    "policy_loss": total_loss / max(1, args.ppo_epochs * ((n + args.minibatch - 1) // args.minibatch))}
+        else:
+            eq = np.asarray([info["equity"] for info in infos], np.float32)
+            info = {"iteration": it, "elapsed_s": round(time.time() - start, 1),
+                    "mean_reward": float(rews.mean()), "mean_equity": float(eq.mean()),
+                    "min_equity": float(eq.min()), "max_equity": float(eq.max()),
+                    "mean_reps": float(np.mean([i["reps"] for i in infos])),
+                    "mean_switches": float(np.mean([i["switches"] for i in infos])),
+                    "mean_out": float(np.mean([i["out_steps"] for i in infos])),
+                    "mean_hedged": float(np.mean([i.get("hedged", 0.0) for i in infos])),
+                    "policy_loss": total_loss / max(1, args.ppo_epochs * ((n + args.minibatch - 1) // args.minibatch))}
         if val_panels is not None and (it % args.val_every == 0 or it == 1 or it == args.iterations):
             val = evaluate_policy(model, val_panels, device, args.horizon, args.reward_mode)
             last_val = {f"val_{k}": v for k, v in val.items()}
             info.update(last_val)
-            if val["score"] > best_score:
-                best_score = val["score"]
+            if train_eval_panels is not None:
+                tr_eval = evaluate_policy(model, train_eval_panels, device, args.horizon, args.reward_mode)
+                last_train = {"train_net_t5_pct": tr_eval["net_t5_pct"],
+                              "train_net_mean_pct": tr_eval["ret_pct"],
+                              "train_net_median_pct": tr_eval["median_ret_pct"],
+                              "train_net_dd_pct": tr_eval["dd_pct"]}
+                info.update(last_train)
+            select_value = float(val["net_t5_pct"] if args.select_metric == "net_t5" else val["score"])
+            if select_value > best_score:
+                best_score = select_value
                 torch.save({"state_dict": model.state_dict(),
                             "config": {"n_candidates_features": cand.shape[2],
                                        "n_global_features": glob.shape[1],
                                        "d": args.d_model,
                                        "params": model.param_count()},
-                            "iteration": it, "val": val}, out / "best.pt")
-                (out / "best.json").write_text(json.dumps({"iteration": it, "val": val}, indent=1))
+                            "iteration": it, "val": val, "selection": args.select_metric,
+                            "select_value": select_value}, out / "best.pt")
+                (out / "best.json").write_text(json.dumps({"iteration": it, "val": val,
+                                                           "selection": args.select_metric,
+                                                           "select_value": select_value}, indent=1))
                 print("BEST", json.dumps(val), flush=True)
             print("VAL", json.dumps(val), flush=True)
         info.update(last_val)
+        info.update(last_train)
         history.write(json.dumps(info) + "\n"); history.flush()
         (out / "progress.json").write_text(json.dumps({"phase": "ppo", **info, "params": model.param_count(),
                                                        "total_iterations": args.iterations,
@@ -425,7 +491,7 @@ def main():
         print(json.dumps(info), flush=True)
         if args.max_minutes and time.time() - start > args.max_minutes * 60:
             print("time limit", flush=True); break
-    if env is not None and hasattr(env, "close"):
+    if env is not None and callable(getattr(env, "close", None)):
         env.close()
     (out / "done.json").write_text(json.dumps({"done": True, "params": model.param_count()}))
     print("DONE", out, flush=True)
