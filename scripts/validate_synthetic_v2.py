@@ -75,7 +75,7 @@ def main():
         syn = [r for r in syn if r["zero_vol"] < 0.5]
     print(f"{'metric':12s} {'real p10/p50/p90/mean':>40s} {'synth p10/p50/p90/mean':>40s}")
     for k in ("sd", "jump", "ac", "kurt", "day_ret", "dd", "logv", "logf", "swaps",
-              "fee_rate", "tvl", "range_pct", "zero_vol"):
+              "fee_rate", "fee_tvl", "tvl", "range_pct", "zero_vol"):
         a = pct([r[k] for r in real])
         b = pct([r[k] for r in syn])
         print(f"{k:12s} " + " ".join(f"{x:9.4g}" for x in a) + "   " + " ".join(f"{x:9.4g}" for x in b))

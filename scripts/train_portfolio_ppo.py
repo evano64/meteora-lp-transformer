@@ -31,7 +31,7 @@ from meteora_lp.portfolio_batch_env import BatchedPortfolioEnv  # noqa: E402
 
 def parse_args():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data", type=pathlib.Path, default=pathlib.Path("/home/legrandmonarqque/meteora-data/synthetic_v2_500gb"))
+    ap.add_argument("--data", type=pathlib.Path, default=pathlib.Path("/home/legrandmonarqque/meteora-data/synthetic_v3_500gb"))
     ap.add_argument("--real-bars", type=pathlib.Path, default=pathlib.Path("/home/legrandmonarqque/meteora-data/real_bars_full/bars.jsonl"))
     ap.add_argument("--real-index", type=pathlib.Path, default=pathlib.Path("/home/legrandmonarqque/meteora-data/real_bars_full/index.pkl"))
     ap.add_argument("--real-eval-pools", type=pathlib.Path, default=ROOT / "runs" / "test_sets" / "real_eval_pools.txt")
@@ -68,6 +68,8 @@ def parse_args():
     ap.add_argument("--init", type=pathlib.Path, default=None)
     ap.add_argument("--max-minutes", type=float, default=0.0)
     ap.add_argument("--max-panels", type=int, default=None)
+    ap.add_argument("--fee-scale", type=float, default=1.0,
+                    help="multiplicateur fees synthetiques (v3=1.0, v2=10.0)")
     ap.add_argument("--val-panels", type=int, default=128)
     ap.add_argument("--val-every", type=int, default=25)
     ap.add_argument("--val-fraction", type=float, default=0.02)
@@ -247,7 +249,7 @@ def main():
     torch.manual_seed(args.seed); np.random.seed(args.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print("device", device, flush=True)
-    ds_syn = PanelDataset(args.data, max_panels=args.max_panels)
+    ds_syn = PanelDataset(args.data, max_panels=args.max_panels, fee_scale=args.fee_scale)
     if args.no_real or args.real_fraction <= 0:
         ds = ds_syn
         print("panels synthetic", len(ds), flush=True)

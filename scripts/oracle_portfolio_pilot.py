@@ -107,7 +107,7 @@ def train_bc(model, data, device, epochs=1, batch=1024, lr=1e-3):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", type=pathlib.Path,
-                    default=pathlib.Path("/home/legrandmonarqque/meteora-data/synthetic_v2_500gb"))
+                    default=pathlib.Path("/home/legrandmonarqque/meteora-data/synthetic_v3_500gb"))
     ap.add_argument("--out", type=pathlib.Path, default=ROOT / "runs" / "oracle_pilot")
     ap.add_argument("--panels", type=int, default=500)
     ap.add_argument("--val-panels", type=int, default=64)

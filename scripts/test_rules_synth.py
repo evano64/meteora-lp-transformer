@@ -80,7 +80,7 @@ def run(panels, mode, fee_thr=0.0, vol_thr=1.0, force_open=True, horizon=288):
 
 
 def main():
-    ds = PanelDataset("/home/legrandmonarqque/meteora-data/synthetic_v2_500gb", max_panels=5000)
+    ds = PanelDataset("/home/legrandmonarqque/meteora-data/synthetic_v3_500gb", max_panels=5000)
     rng = np.random.default_rng(9137)
     perm = rng.permutation(len(ds))
     panels = [ds[int(i)] for i in perm[:64]]

@@ -29,9 +29,10 @@ P = 18
 BARS = 288
 WARMUP = 48  # barres d'historique avant la premiere decision
 TVL_FLOOR_SOL = 50.0
-# Calibration fees synthetiques : le generateur v2 sous-estime le rendement
-# fees/TVL d'environ 10x par rapport au reel (TVL USD trop eleve dans la queue).
-SYNTH_FEE_SCALE = 10.0
+# Calibration fees synthetiques : le generateur v3 est calibre sur le reel
+# (rendement fees/TVL actif median ~14%/jour vs ~16%/jour reel), donc pas de
+# multiplicateur. Le ancien v2 utilisait 10x car sa TVL etait trop haute.
+SYNTH_FEE_SCALE = 1.0
 TRADE_COST_BPS = 20.0
 TURNOVER_PENALTY = 0.01
 

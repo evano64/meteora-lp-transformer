@@ -1,17 +1,15 @@
 #!/bin/bash
 set -euo pipefail
 cd /home/legrandmonarqque/meteora-lp-transformer
-NEW=runs/portfolio_800k_5m_500gb_epoch
-OLD=runs/portfolio_800k_5m_500gb
+NEW=runs/portfolio_825k_v3_500gb_epoch
+RESUME_ARGS=()
 if [ -f "$NEW/latest.pt" ]; then
-  RESUME="$NEW/latest.pt"
-else
-  RESUME="$OLD/latest.pt"
+  RESUME_ARGS=(--resume "$NEW/latest.pt")
 fi
 exec /home/legrandmonarqque/mg2/bin/python scripts/train_portfolio_ppo.py \
-  --data /home/legrandmonarqque/meteora-data/synthetic_v2_500gb \
+  --data /home/legrandmonarqque/meteora-data/synthetic_v3_500gb \
   --out "$NEW" \
-  --resume "$RESUME" \
+  "${RESUME_ARGS[@]}" \
   --iterations 2896 \
   --batch 512 \
   --batched-env \
@@ -19,6 +17,7 @@ exec /home/legrandmonarqque/mg2/bin/python scripts/train_portfolio_ppo.py \
   --env-workers 0 \
   --bc-panels 0 \
   --d-model 400 \
+  --fee-scale 1.0 \
   --reward-mode hedged \
   --reward-scale 0.1 \
   --reward-clip 50 \

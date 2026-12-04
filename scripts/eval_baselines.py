@@ -75,7 +75,7 @@ def run_policy(panels, model, device, horizon=288):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data", type=pathlib.Path, default=pathlib.Path("/home/legrandmonarqque/meteora-data/synthetic_v2_500gb"))
+    ap.add_argument("--data", type=pathlib.Path, default=pathlib.Path("/home/legrandmonarqque/meteora-data/synthetic_v3_500gb"))
     ap.add_argument("--max-panels", type=int, default=5000)
     ap.add_argument("--val-panels", type=int, default=64)
     ap.add_argument("--seed", type=int, default=0)
