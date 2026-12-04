@@ -1,14 +1,14 @@
-# Training v3 from scratch — 2026-12-04
+# Training v3 — warm start v2 + fee_lag=0 — 2026-12-04
 
 ## Lancement
 
 - Dataset : `/home/legrandmonarqque/meteora-data/synthetic_v3_500gb`
 - Run : `runs/portfolio_825k_v3_500gb_epoch`
 - Service : `meteora-portfolio-v3-epoch.service` (systemd user, auto-resume)
-- Démarrage : 2026-12-04 19:12 CET
+- Démarrage : 2026-12-04 19:15 CET
 - Modèle : `PortfolioPolicy(d=400)`, **825 216 paramètres**
 - 2 896 itérations, batch 512, batched env, epoch sampler
-- Warm start BC : **512 panels**, 8 epochs
+- Warm start : **init = best 2800 v2** (pas de BC ; le BC seul convergeait vers no-trade)
 - `fee_scale=1.0`, **`fee_lag=0`** (environnement corrigé, sans lookahead)
 - Reward : `hedged`, `reward_scale=0.1`, `reward_clip=50`, `ret_clip=50`
 - Sélection : `NET_t5` sur 128 panels de validation synthétique
@@ -16,16 +16,20 @@
 
 ## État initial
 
-Après le BC, la validation est encore proche de zéro :
+Le BC seul (512 panels) convergeait vers une politique no-trade :
+`val_net_t5 -0,52 %`, 0,4 repositionnement par épisode. Le run a donc été
+relancé avec un **warm start sur le best 2800 v2**, puis fine-tune PPO avec
+`fee_lag=0`.
 
-- `val_net_t5 = -0,52 %`
-- `val_equity = 0,994`
-- 0,4 repositionnement par épisode
+Validation initiale du warm start sur v3 corrigé :
 
-C'est attendu : le BC est un warm start keep-heavy, le PPO doit maintenant
-apprendre à ouvrir et à sélectionner les pools. La référence à battre est le
-checkpoint v2 best 2800, mais celui-ci a été entraîné avec le lookahead fees :
-la comparaison propre se fera sur le nouveau checkpoint.
+- `val_net_t5 = +7,24 %`
+- `val_equity = 1,392`
+- 6,2 repositionnements et 2,2 switches par épisode
+- 40,6 % d'épisodes positifs
+
+C'est une base beaucoup plus saine que le no-trade. Le PPO doit maintenant
+améliorer cette politique sous le nouvel environnement corrigé.
 
 ## Suivi
 
