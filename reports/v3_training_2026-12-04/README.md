@@ -31,6 +31,10 @@ Validation initiale du warm start sur v3 corrigé :
 C'est une base beaucoup plus saine que le no-trade. Le PPO doit maintenant
 améliorer cette politique sous le nouvel environnement corrigé.
 
+Première validation PPO (iteration 25) : `val_net_t5 = +8,20 %`,
+`val_equity = 1,365`, 4,6 repositionnements et 1,8 switches par épisode.
+La politique ouvre donc toujours des positions et progresse.
+
 ## Suivi
 
 - Dashboard local : `http://127.0.0.1:8080`
