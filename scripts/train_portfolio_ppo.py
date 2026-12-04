@@ -429,7 +429,8 @@ def main():
                 break
         if isinstance(infos, dict):
             eq = np.asarray(infos["equity"], np.float32)
-            info = {"iteration": it, "elapsed_s": round(time.time() - start, 1),
+            info = {"iteration": it, "start_iter": start_iter,
+                "elapsed_s": round(time.time() - start, 1),
                     "mean_reward": float(rews.mean()), "mean_equity": float(eq.mean()),
                     "min_equity": float(eq.min()), "max_equity": float(eq.max()),
                     "mean_reps": float(infos["reps"].mean()),
@@ -439,7 +440,8 @@ def main():
                     "policy_loss": total_loss / max(1, args.ppo_epochs * ((n + args.minibatch - 1) // args.minibatch))}
         else:
             eq = np.asarray([info["equity"] for info in infos], np.float32)
-            info = {"iteration": it, "elapsed_s": round(time.time() - start, 1),
+            info = {"iteration": it, "start_iter": start_iter,
+                "elapsed_s": round(time.time() - start, 1),
                     "mean_reward": float(rews.mean()), "mean_equity": float(eq.mean()),
                     "min_equity": float(eq.min()), "max_equity": float(eq.max()),
                     "mean_reps": float(np.mean([i["reps"] for i in infos])),

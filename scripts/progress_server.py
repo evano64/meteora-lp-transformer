@@ -77,6 +77,22 @@ def best_info(run_dir: pathlib.Path):
         return None, None
 
 
+def bot_level(v):
+    if v is None:
+        return None, "—", "#8b949e"
+    if v < 0:
+        return 0, "N0 — perdant", "#ff7b72"
+    if v < 1.0:
+        return 1, "N1 — marginal", "#ffd479"
+    if v < 2.5:
+        return 2, "N2 — fragile", "#f0883e"
+    if v < 5.0:
+        return 3, "N3 — viable", "#3fb950"
+    if v < 10.0:
+        return 4, "N4 — bon", "#2ea043"
+    return 5, "N5 — excellent (vérifier outliers)", "#58a6ff"
+
+
 def _fmt_ts(ts):
     try:
         return time.strftime("%m-%d %H:%M:%S", time.localtime(float(ts)))
@@ -103,22 +119,28 @@ def training_runs(now):
         state = r.get("state")
         if state is None:
             state = "done" if (d / "done.json").exists() else "stopped"
+        if state not in ("running", "paused"):
+            low = d.name.lower()
+            if any(x in low for x in ("smoke", "bench", "subproc", "p0.")) or now - p.stat().st_mtime > 24 * 3600:
+                continue
         it = int(raw.get("iteration") or 0)
         total = int(raw.get("total_iterations") or 2000)
         elapsed = float(raw.get("elapsed_s") or 0)
-        eta = ((total - it) * elapsed / it) if state == "running" and it > 0 and total > it else 0
+        start_it = int(raw.get("start_iter") or 0)
+        done_it = max(1, it - start_it)
+        eta = ((total - it) * elapsed / done_it) if state == "running" and total > it else 0
         best, best_it = best_info(d)
         val = raw
         if raw.get("val_equity") is None and best:
             val = dict(raw)
             for k in ("equity", "score", "ret_pct", "dd_pct", "positive_pct",
-                      "reps", "switches", "hedged"):
+                      "reps", "switches", "hedged", "net_t5_pct"):
                 val[f"val_{k}"] = best.get(k)
         out.append({
             "name": d.name, "kind": "portfolio", "phase": raw.get("phase"),
             "status": state, "pid": r.get("pid"), "iteration": it,
             "total_iterations": total, "pct": 100.0 * it / max(total, 1),
-            "elapsed_s": elapsed, "eta_s": eta,
+            "elapsed_s": elapsed, "start_iter": start_it, "eta_s": eta,
             "val_equity": val.get("val_equity"), "val_ret_pct": val.get("val_ret_pct"),
             "val_dd_pct": val.get("val_dd_pct"), "val_score": val.get("val_score"),
             "val_positive_pct": val.get("val_positive_pct"),
@@ -126,6 +148,7 @@ def training_runs(now):
             "val_hedged": val.get("val_hedged"),
             "val_net_t5": val.get("val_net_t5_pct"),
             "train_net_t5": raw.get("train_net_t5_pct"),
+            "test_net_t5": None,
             "train_equity": raw.get("mean_equity"), "train_hedged": raw.get("mean_hedged"),
             "train_reps": raw.get("mean_reps"), "train_switches": raw.get("mean_switches"),
             "train_out": raw.get("mean_out"), "policy_loss": raw.get("policy_loss"),
@@ -136,6 +159,25 @@ def training_runs(now):
             "batch": raw.get("batch"), "workers": r.get("workers"),
             "mtime": p.stat().st_mtime,
         })
+        # test metric if a test.json exists
+        tj = d / "test.json"
+        if tj.exists():
+            try:
+                td = json.loads(tj.read_text())
+                out[-1]["test_net_t5"] = (td.get("net_t5_pct") or
+                                          (td.get("summary") or {}).get("net_t5_pct"))
+            except Exception:
+                pass
+        prim = out[-1].get("test_net_t5")
+        if prim is None:
+            prim = out[-1].get("val_net_t5")
+        if prim is None:
+            prim = out[-1].get("train_net_t5")
+        if prim is None:
+            prim = out[-1].get("best_net_t5")
+        lv, label, color = bot_level(prim)
+        out[-1].update({"primary_net_t5": prim, "level": lv,
+                        "level_label": label, "level_color": color})
     # train_general status.json (837k pipeline)
     for p in ROOT.glob(STATUS_GLOB):
         d = p.parent
@@ -176,6 +218,7 @@ def training_runs(now):
             "mtime": p.stat().st_mtime,
             "pnl_median": last.get("pnl_pct_median"),
             "net_median": last.get("net_pct_median"),
+            "primary_net_t5": None, "level": None, "level_label": "—", "level_color": "#8b949e",
         })
     out.sort(key=lambda x: (0 if x["status"] in ("running", "paused") else 1,
                             -float(x.get("mtime") or 0)))
@@ -368,119 +411,142 @@ def collect():
 
 
 HTML = r"""<!doctype html>
-<html><head><meta charset="utf-8"><title>Meteora ops</title>
+<html><head><meta charset="utf-8"><title>Meteora bot level</title>
 <style>
-body{background:#0d1117;color:#c9d1d9;font-family:ui-monospace,Menlo,monospace;margin:20px}
-h1{font-size:20px;color:#58a6ff} h2{font-size:13px;color:#8b949e;margin:22px 0 8px}
-.cards{display:flex;gap:10px;flex-wrap:wrap}
-.card{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:10px 12px;min-width:150px}
-.card .v{font-size:19px;color:#3fb950}.card .l{font-size:10px;color:#8b949e}
-.top{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0 14px}
-.pill{padding:4px 9px;border-radius:12px;background:#21262d;font-size:12px}
-.running{color:#3fb950}.paused{color:#ffd479}.stopped{color:#ff7b72}.done{color:#58a6ff}
-.runs{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:12px}
-.run{background:#161b22;border:1px solid #30363d;border-radius:10px;padding:12px}
-.run.running{border-color:#238636}.run.paused{border-color:#9e6a03}.run.stopped{border-color:#6e2c2c}
-.run .head{display:flex;justify-content:space-between;gap:8px;align-items:center}
-.run .name{font-weight:700;color:#e6edf3;font-size:13px}.run .meta{font-size:10px;color:#8b949e}
-.badge{padding:2px 7px;border-radius:10px;font-size:10px;background:#21262d}
-.kv{display:grid;grid-template-columns:1fr 1fr;gap:2px 12px;font-size:11px;margin-top:8px}
-.kv span{color:#8b949e}.kv b{color:#c9d1d9;font-weight:500}
-.bar{background:#21262d;height:10px;border-radius:5px;overflow:hidden;min-width:100px}
+body{background:#0b0f14;color:#d7e2ee;font-family:ui-monospace,Menlo,monospace;margin:24px;max-width:1100px}
+h1{font-size:18px;color:#58a6ff;margin:0 0 4px}
+.sub{color:#7d8c9d;font-size:11px;margin-bottom:18px}
+.hero{background:#111820;border:1px solid #253244;border-radius:14px;padding:20px 22px;display:flex;gap:28px;align-items:center;flex-wrap:wrap}
+.big{font-size:54px;font-weight:800;line-height:1;letter-spacing:-2px}
+.big.ok{color:#3fb950}.big.warn{color:#ffd479}.big.bad{color:#ff7b72}
+.hero .lab{font-size:11px;color:#7d8c9d;text-transform:uppercase;letter-spacing:1px}
+.badge{display:inline-block;padding:6px 12px;border-radius:999px;font-weight:700;font-size:13px;background:#1b2633}
+.hero .desc{color:#9fb0c3;font-size:12px;max-width:390px;line-height:1.5}
+.scale{margin-top:12px;width:100%}
+.scale .bar{height:12px;border-radius:8px;background:linear-gradient(90deg,#ff7b72 0 12%,#ffd479 12% 28%,#f0883e 28% 45%,#3fb950 45% 68%,#2ea043 68% 86%,#58a6ff 86% 100%);position:relative}
+.scale .mark{position:absolute;top:-5px;width:2px;height:22px;background:#fff;box-shadow:0 0 0 2px #0b0f14}
+.scale .ticks{display:flex;justify-content:space-between;font-size:10px;color:#7d8c9d;margin-top:5px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:14px}
+.card{background:#111820;border:1px solid #253244;border-radius:10px;padding:12px 14px}
+.card .v{font-size:24px;font-weight:700;color:#e6edf3}.card .l{font-size:10px;color:#7d8c9d;margin-top:3px}
+.primary{background:#111820;border:1px solid #253244;border-radius:10px;padding:14px 16px;margin-top:14px}
+.row{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center}
+.bar{background:#1b2633;height:14px;border-radius:7px;overflow:hidden;margin:9px 0 6px}
 .bar>div{height:100%;background:linear-gradient(90deg,#238636,#3fb950)}
-table{width:100%;border-collapse:collapse;margin-top:6px;font-size:11px}
-th,td{text-align:left;padding:4px 7px;border-bottom:1px solid #21262d;vertical-align:top}
-th{color:#8b949e;font-weight:500}
-.small{color:#8b949e;font-size:10px}
-canvas{background:#161b22;border:1px solid #30363d;border-radius:8px;margin-top:8px;max-width:100%}
-button{padding:6px 10px;background:#21262d;color:#c9d1d9;border:1px solid #30363d;border-radius:6px}
-button:hover{background:#30363d}
+.small{font-size:10px;color:#7d8c9d}
+table{width:100%;border-collapse:collapse;font-size:11px;margin-top:6px}
+th,td{text-align:left;padding:5px 7px;border-bottom:1px solid #1b2633}
+th{color:#7d8c9d;font-weight:500}
+details{background:#111820;border:1px solid #253244;border-radius:10px;padding:10px 14px;margin-top:14px}
+summary{cursor:pointer;color:#9fb0c3;font-size:12px}
+button{padding:6px 10px;background:#1b2633;color:#d7e2ee;border:1px solid #2d3f55;border-radius:6px;font-family:inherit}
+.pill{display:inline-block;padding:3px 8px;border-radius:999px;background:#1b2633;font-size:10px}
+.green{color:#3fb950}.red{color:#ff7b72}.amber{color:#ffd479}.dim{color:#7d8c9d}
 </style></head><body>
-<h1>Meteora — ops dashboard</h1>
-<div class="top">
-  <span id="primaryPill" class="pill">—</span>
-  <span id="gpuPill" class="pill">GPU —</span>
-  <span id="cpuPill" class="pill">CPU —</span>
-  <span id="ramPill" class="pill">RAM —</span>
+<h1>Meteora — Bot Level</h1>
+<div class="sub">La valeur unique est <b>NET_t5</b> : rendement net 24 h, moyenne tronquée à 5 % des queues. Train = échantillon fixe du train. Val = synthétique held-out. Test = réel.</div>
+<div class="top" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+  <span id="statePill" class="pill">—</span>
+  <span id="gpuPill" class="pill">—</span>
+  <span id="cpuPill" class="pill">—</span>
   <button onclick="ctl('pause')">Pause</button>
   <button onclick="ctl('resume')">Reprendre</button>
 </div>
-<div class="cards" id="sysCards"></div>
-<h2>Runs d'entrainement</h2>
-<div class="runs" id="runs"></div>
-<h2>Processus</h2><table id="procT"></table>
-<h2>Dataset</h2><table id="genT"></table><div id="shards" class="small"></div>
-<canvas id="chart" width="1000" height="120"></canvas>
-<div class="small" id="ts"></div>
+<div class="hero" style="margin-top:12px">
+  <div>
+    <div class="lab" id="heroLab">NET_t5 — val</div>
+    <div class="big" id="heroNet">—</div>
+  </div>
+  <div>
+    <div id="heroLevel" class="badge">—</div>
+    <div class="desc" id="heroDesc" style="margin-top:8px">—</div>
+  </div>
+  <div style="flex:1;min-width:260px">
+    <div class="scale">
+      <div class="bar"><div class="mark" id="mark" style="left:0%"></div></div>
+      <div class="ticks"><span>N0 &lt;0</span><span>N1 0–1</span><span>N2 1–2.5</span><span>N3 2.5–5</span><span>N4 5–10</span><span>N5 &gt;10</span></div>
+    </div>
+    <div class="small" id="scaleNote" style="margin-top:6px">—</div>
+  </div>
+</div>
+<div class="cards" id="metricCards"></div>
+<div class="primary" id="primary"></div>
+<h2 style="font-size:13px;color:#8b949e;margin:20px 0 6px">Autres runs</h2>
+<table id="runsT"></table>
+<details><summary>Système, processus, dataset</summary>
+  <div class="cards" id="sysCards" style="margin-top:10px"></div>
+  <table id="procT"></table>
+  <table id="genT"></table>
+  <div class="small" id="ts"></div>
+</details>
 <script>
-const hist={g:[],h:[],s:[]};
-function fmt(n){if(n===null||n===undefined)return '—';let x=Number(n);for(const z of ['B','KB','MB','GB','TB']){if(Math.abs(x)<1024||z==='TB')return x.toFixed(1)+z;x/=1024}return x.toFixed(1)+'TB'}
+const LEVELS=[
+ {max:0,label:'N0 — perdant',cls:'bad',desc:'NET_t5 négatif : le bot perd après frais. Ne pas déployer.',color:'#ff7b72'},
+ {max:1,label:'N1 — marginal',cls:'warn',desc:'Edge très faible. Paper uniquement, pas de live.',color:'#ffd479'},
+ {max:2.5,label:'N2 — fragile',cls:'warn',desc:'Positif mais fragile. Petit live seulement, taille minimale.',color:'#f0883e'},
+ {max:5,label:'N3 — viable',cls:'ok',desc:'Edge viable. Live limité possible, surveiller le DD.',color:'#3fb950'},
+ {max:10,label:'N4 — bon',cls:'ok',desc:'Bon edge. Live/scale possible si le test réel confirme.',color:'#2ea043'},
+ {max:Infinity,label:'N5 — excellent',cls:'ok',desc:'Très fort. Vérifier les outliers et le test réel avant de scale.',color:'#58a6ff'}
+];
+function levelFor(v){if(v===null||v===undefined)return null;return LEVELS.find(l=>v<l.max)||LEVELS[LEVELS.length-1]}
 function num(n,d=2){return n===null||n===undefined?'—':Number(n).toFixed(d)}
+function fmt(n){if(n===null||n===undefined)return '—';let x=Number(n);for(const z of ['B','KB','MB','GB','TB']){if(Math.abs(x)<1024||z==='TB')return x.toFixed(1)+z;x/=1024}return x.toFixed(1)+'TB'}
 function pct(a,b){return b>0?Math.min(100,100*a/b):0}
 function bar(p){return `<div class="bar"><div style="width:${Math.min(100,p).toFixed(1)}%"></div></div>`}
-function statusClass(s){return s==='running'?'running':s==='paused'?'paused':s==='done'?'done':'stopped'}
-function statusText(s){return s==='running'?'● running':s==='paused'?'⏸ paused':s==='done'?'✓ done':'■ stopped'}
-function draw(){const c=document.getElementById('chart'),x=c.getContext('2d');x.clearRect(0,0,c.width,c.height);
- const all=[...hist.g,...hist.h,...hist.s];const m=Math.max(1,...all);
- const series=[['#3fb950',hist.g],['#f0883e',hist.h],['#58a6ff',hist.s]];
- for(const [col,arr] of series){if(arr.length<2)continue;x.strokeStyle=col;x.lineWidth=2;x.beginPath();
-  arr.forEach((v,i)=>{const px=i/(arr.length-1)*(c.width-10)+5,py=c.height-5-(v/m)*(c.height-15);i?x.lineTo(px,py):x.moveTo(px,py)});x.stroke()}}
 async function ctl(cmd){try{await fetch('/api/train/'+cmd,{method:'POST'});}catch(e){};tick();}
-function runCard(t){
- const sc=statusClass(t.status);
- const val=(t.val_equity!=null)?`<div class="kv">
-   <span>val equity</span><b>${num(t.val_equity,4)}</b>
-   <span>val ret</span><b>${num(t.val_ret_pct,2)}%</b>
-   <span>val DD</span><b>${num(t.val_dd_pct,2)}%</b>
-   <span>val score</span><b>${num(t.val_score,2)}</b>
-   <span>val positif</span><b>${num(t.val_positive_pct,1)}%</b>
-   <span>val hedged</span><b>${num(t.val_hedged,2)}</b>
-   <span>val NET_t5</span><b>${num(t.val_net_t5,2)}%</b></div>`:`<div class="kv">
-   <span>pnl median</span><b>${num(t.pnl_median,2)}%</b>
-   <span>net median</span><b>${num(t.net_median,2)}%</b>
-   <span>hedged</span><b>${num(t.train_hedged,2)}</b>
-   <span>repos</span><b>${num(t.train_reps,1)}</b></div>`;
- const best=(t.best_iteration!=null)?`<div class="small">best #${t.best_iteration} · eq ${num(t.best_equity,4)} · NET_t5 ${num(t.best_net_t5,2)}% · score ${num(t.best_score,2)}</div>`:'';
- const train=(t.train_equity!=null)?`<div class="small">train eq ${num(t.train_equity,4)} · NET_t5 ${num(t.train_net_t5,2)}% · hedged ${num(t.train_hedged,2)} · reps/sw ${num(t.train_reps,1)}/${num(t.train_switches,1)} · out ${num(t.train_out,1)}</div>`:`<div class="small">train hedged ${num(t.train_hedged,2)} · repos ${num(t.train_reps,1)}</div>`;
- return `<div class="run ${sc}">
-  <div class="head"><div class="name">${t.name}</div><span class="badge ${sc}">${statusText(t.status)}</span></div>
-  <div class="meta">${t.kind} · ${t.phase||'—'} · pid ${t.pid??'—'} · ${t.params??'—'} params · batch ${t.batch??'—'} · workers ${t.workers??'—'}</div>
-  <div style="display:flex;gap:8px;align-items:center;margin-top:8px">${bar(t.pct)}<span class="small">${t.iteration}/${t.total_iterations}</span></div>
-  <div class="small">ETA ${t.eta_s>0?Math.round(t.eta_s/60)+' min':'—'} · elapsed ${Math.round((t.elapsed_s||0)/60)} min · maj ${t.mtime?new Date(t.mtime*1000).toLocaleTimeString():'—'}</div>
-  ${val}${train}${best}
- </div>`;
+function metricChoice(p){
+ if(!p)return [null,'—'];
+ if(p.test_net_t5!=null)return [p.test_net_t5,'test réel'];
+ if(p.val_net_t5!=null)return [p.val_net_t5,'val synthétique'];
+ if(p.train_net_t5!=null)return [p.train_net_t5,'train'];
+ if(p.best_net_t5!=null)return [p.best_net_t5,'best val'];
+ return [null,'—'];
 }
-async function tick(){try{const r=await fetch('/api/status');const d=await r.json();
- const p=d.primary;
- document.getElementById('primaryPill').innerHTML=p?`<span class="${statusClass(p.status)}">${statusText(p.status)}</span> ${p.name}`:'aucun run';
- document.getElementById('gpuPill').textContent='GPU '+(d.gpu.gpu_pct??'—')+'% · VRAM '+(d.gpu.vram_used?fmt(d.gpu.vram_used):'—')+' / '+(d.gpu.vram_total?fmt(d.gpu.vram_total):'—');
+async function tick(){try{const r=await fetch('/api/status');const d=await r.json();const p=d.primary;
+ const [net,src]=metricChoice(p);const lv=levelFor(net);
+ document.getElementById('statePill').innerHTML=p?`<span class="${p.status==='running'?'green':p.status==='paused'?'amber':'red'}">● ${p.status}</span> ${p.name}`:'aucun run';
+ document.getElementById('gpuPill').textContent='GPU '+(d.gpu.gpu_pct??'—')+'% · VRAM '+(d.gpu.vram_used?fmt(d.gpu.vram_used):'—');
  document.getElementById('cpuPill').textContent='CPU '+(d.system.cpu_pct!=null?num(d.system.cpu_pct,1)+'%':'—')+' · load '+num(d.system.load1,2);
- document.getElementById('ramPill').textContent='RAM '+fmt(d.system.ram_used)+' / '+fmt(d.system.ram_total);
- document.getElementById('sysCards').innerHTML=
-  `<div class="card"><div class="v">${p&&p.best_net_t5!=null?num(p.best_net_t5,2)+'%':'—'}</div><div class="l">primary NET_t5 (best)</div></div>
-   <div class="card"><div class="v">${d.gpu.gpu_pct??'—'}%</div><div class="l">GPU busy</div></div>
-   <div class="card"><div class="v">${d.gpu.vram_used?fmt(d.gpu.vram_used):'—'}</div><div class="l">VRAM used</div></div>
-   <div class="card"><div class="v">${d.system.cpu_pct!=null?num(d.system.cpu_pct,1)+'%':'—'}</div><div class="l">CPU busy total / ${d.system.cores} cores</div></div>
-   <div class="card"><div class="v">${num(d.system.load1,2)}</div><div class="l">load 1m</div></div>
-   <div class="card"><div class="v">${fmt(d.system.ram_used)}</div><div class="l">RAM used / ${fmt(d.system.ram_total)}</div></div>
-   <div class="card"><div class="v">${fmt(d.disks.hdd.free)}</div><div class="l">HDD free</div></div>
-   <div class="card"><div class="v">${fmt(d.disks.ssd.free)}</div><div class="l">SSD free</div></div>`;
- document.getElementById('runs').innerHTML=(d.training||[]).map(runCard).join('')||'<div class="small">aucun run</div>';
- let h='<tr><th>pid</th><th>state</th><th>elapsed</th><th>cpu</th><th>mem</th><th>rss</th><th>cmd</th></tr>';
- for(const p of d.processes)h+=`<tr><td>${p.pid}</td><td class="${p.state==='paused'?'paused':'running'}">${p.state}</td><td>${p.elapsed}</td><td>${p.cpu_now!=null?p.cpu_now+'%':p.cpu+'%'}</td><td>${p.mem}%</td><td>${p.rss_mb} MB</td><td>${p.cmd}</td></tr>`;
- document.getElementById('procT').innerHTML=h||'<tr><td>aucun</td></tr>';
- h='<tr><th>run</th><th>taille</th><th>%</th><th>episodes</th><th>MB/s</th><th>ETA</th><th></th></tr>';
- for(const g of d.generation)h+=`<tr><td>${g.name}</td><td>${fmt(g.size)} / ${fmt(g.target)}</td><td>${g.pct.toFixed(1)}%</td><td>${g.episodes_est.toFixed(0)} / ${g.target_episodes}</td><td>${g.mbps.toFixed(1)}</td><td>${g.eta_s>0?Math.round(g.eta_s/60)+' min':'—'}</td><td>${bar(g.pct)}</td></tr>`;
- document.getElementById('genT').innerHTML=h;
- let s='';for(const sh of d.shards.slice(0,64))s+=`<span style="display:inline-block;margin:2px 6px 2px 0">${sh.name} ${sh.pct.toFixed(0)}%</span>`;
- document.getElementById('shards').innerHTML=s;
- hist.g.push(d.speed.gen_mbps);hist.h.push(d.speed.hdd_mbps);hist.s.push(d.speed.ssd_mbps);
- for(const k of ['g','h','s'])if(hist[k].length>120)hist[k].shift();draw();
- document.getElementById('ts').textContent='maj '+d.now+' · HDD '+fmt(d.disks.hdd.used)+'/'+fmt(d.disks.hdd.total)+' · SSD '+fmt(d.disks.ssd.used)+'/'+fmt(d.disks.ssd.total);
+ document.getElementById('heroLab').textContent='NET_t5 — '+src;
+ document.getElementById('heroNet').textContent=net!=null?num(net,2)+'%':'—';
+ document.getElementById('heroNet').className='big '+(lv?lv.cls:'');
+ document.getElementById('heroLevel').textContent=lv?lv.label:'—';
+ document.getElementById('heroLevel').style.color=lv?lv.color:'#7d8c9d';
+ document.getElementById('heroDesc').textContent=lv?lv.desc:'Pas encore de valeur.';
+ const mark=Math.max(0,Math.min(100,(net==null?0:net)/10*100));
+ document.getElementById('mark').style.left=mark+'%';
+ document.getElementById('scaleNote').textContent=p?`Niveau calculé sur ${src}. Le niveau final de déploiement doit être calculé sur le test réel.`:'—';
+ const cards=[
+  ['Train NET_t5',p&&p.train_net_t5!=null?num(p.train_net_t5,2)+'%':'—'],
+  ['Val NET_t5',p&&p.val_net_t5!=null?num(p.val_net_t5,2)+'%':'—'],
+  ['Test NET_t5',p&&p.test_net_t5!=null?num(p.test_net_t5,2)+'%':'pas encore'],
+  ['Drawdown val',p&&p.val_dd_pct!=null?num(p.val_dd_pct,2)+'%':'—'],
+  ['Épisodes positifs',p&&p.val_positive_pct!=null?num(p.val_positive_pct,1)+'%':'—'],
+  ['Repos / switches',p&&p.val_reps!=null?num(p.val_reps,1)+' / '+num(p.val_switches,1):'—']
+ ];
+ document.getElementById('metricCards').innerHTML=cards.map(([l,v])=>`<div class="card"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
+ if(p){
+  const total=p.total_iterations||1,it=p.iteration||0;
+  document.getElementById('primary').innerHTML=`<div class="row"><b>${p.name}</b><span class="small">${p.status} · pid ${p.pid??'—'} · batch ${p.batch??'—'} · ${p.params??'—'} params</span></div>
+   ${bar(pct(it,total))}
+   <div class="row"><span class="small">${it} / ${total} · ETA ${p.eta_s>0?Math.round(p.eta_s/60)+' min':'—'} · elapsed ${Math.round((p.elapsed_s||0)/60)} min</span>
+   <span class="small">best #${p.best_iteration??'—'} · NET_t5 ${num(p.best_net_t5,2)}% · eq ${num(p.best_equity,4)}</span></div>
+   <div class="small">train eq ${num(p.train_equity,4)} · train NET_t5 ${num(p.train_net_t5,2)}% · hedged ${num(p.train_hedged,2)} · reps/sw ${num(p.train_reps,1)}/${num(p.train_switches,1)}</div>`;
+ } else document.getElementById('primary').innerHTML='<span class="small">aucun run</span>';
+ let h='<tr><th>run</th><th>statut</th><th>iter</th><th>NET_t5</th><th>niveau</th></tr>';
+ for(const t of d.training){const l=levelFor(t.primary_net_t5);h+=`<tr><td>${t.name}</td><td>${t.status}</td><td>${t.iteration}/${t.total_iterations}</td><td>${t.primary_net_t5!=null?num(t.primary_net_t5,2)+'%':'—'}</td><td style="color:${l?l.color:'#7d8c9d'}">${l?l.label:'—'}</td></tr>`}
+ document.getElementById('runsT').innerHTML=h;
+ document.getElementById('sysCards').innerHTML=`<div class="card"><div class="v">${d.gpu.gpu_pct??'—'}%</div><div class="l">GPU</div></div><div class="card"><div class="v">${fmt(d.system.ram_used)}</div><div class="l">RAM / ${fmt(d.system.ram_total)}</div></div><div class="card"><div class="v">${fmt(d.disks.hdd.free)}</div><div class="l">HDD free</div></div><div class="card"><div class="v">${fmt(d.disks.ssd.free)}</div><div class="l">SSD free</div></div>`;
+ let ph='<tr><th>pid</th><th>état</th><th>cpu</th><th>mem</th><th>cmd</th></tr>';
+ for(const x of d.processes)ph+=`<tr><td>${x.pid}</td><td>${x.state}</td><td>${x.cpu_now!=null?x.cpu_now+'%':x.cpu+'%'}</td><td>${x.mem}%</td><td>${x.cmd}</td></tr>`;
+ document.getElementById('procT').innerHTML=ph;
+ let gh='<tr><th>dataset</th><th>taille</th><th>%</th></tr>';
+ for(const g of d.generation)gh+=`<tr><td>${g.name}</td><td>${fmt(g.size)}</td><td>${g.pct.toFixed(1)}%</td></tr>`;
+ document.getElementById('genT').innerHTML=gh;
+ document.getElementById('ts').textContent='maj '+d.now;
  }catch(e){document.getElementById('ts').textContent='erreur: '+e}}
 tick();setInterval(tick,2000);
 </script></body></html>"""
-
 
 class Handler(BaseHTTPRequestHandler):
     def _send(self, body: bytes, ctype="application/json"):
