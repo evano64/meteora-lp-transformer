@@ -78,6 +78,8 @@ def run_episode(panel, model, device):
 def summarize(rows, pool_ret_medians=None):
     rets = np.asarray([r["ret_pct"] for r in rows], float)
     dds = np.asarray([r["max_dd"] for r in rows], float)
+    lo, hi = np.percentile(rets, [5, 95]) if len(rets) >= 4 else (rets.min(), rets.max())
+    trimmed = rets[(rets >= lo) & (rets <= hi)]
     out = {
         "n_episodes": len(rows),
         "mean_ret_pct": float(rets.mean()),
@@ -85,6 +87,7 @@ def summarize(rows, pool_ret_medians=None):
         "p25_ret_pct": float(np.percentile(rets, 25)),
         "p75_ret_pct": float(np.percentile(rets, 75)),
         "worst5_ret_pct": float(np.percentile(rets, 5)),
+        "net_t5_pct": float(trimmed.mean()) if trimmed.size else float(rets.mean()),
         "positive_pct": float((rets > 0).mean() * 100.0),
         "mean_dd_pct": float(dds.mean() * 100.0),
         "mean_reps": float(np.mean([r["reps"] for r in rows])),
@@ -164,13 +167,13 @@ def main():
              f"Checkpoint : `{args.checkpoint}` (iteration {ck.get('iteration')})", "",
              "Chaque pool est evalue sur tous ses episodes reels (K=1), puis agrege.",
              "Aucun TP/SL. Aucun entrainement sur le reel.", "",
-             "| Lot | Type | Pools | Episodes | Mean % | Median % | Pool median % | P25 | P75 | Worst5 | Positifs | DD | Repos | Switches | Fees |",
+             "| Lot | Type | Pools | Episodes | Mean % | Median % | NET_t5 % | Pool median % | P25 | P75 | Worst5 | Positifs | DD | Repos | Switches | Fees |",
              "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for name, r in results.items():
         s = r["summary"]
         lines.append(
             f"| {name} | {r['type']} | {r['n_pools']} | {s['n_episodes']} | "
-            f"{s['mean_ret_pct']:+.2f} | {s['median_ret_pct']:+.2f} | "
+            f"{s['mean_ret_pct']:+.2f} | {s['median_ret_pct']:+.2f} | {s['net_t5_pct']:+.2f} | "
             f"{s.get('pool_median_ret_pct', float('nan')):+.2f} | "
             f"{s['p25_ret_pct']:+.2f} | {s['p75_ret_pct']:+.2f} | {s['worst5_ret_pct']:+.2f} | "
             f"{s['positive_pct']:.1f}% | {s['mean_dd_pct']:.1f}% | {s['mean_reps']:.1f} | "
