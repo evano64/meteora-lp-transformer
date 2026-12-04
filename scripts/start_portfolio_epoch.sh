@@ -15,7 +15,7 @@ exec /home/legrandmonarqque/mg2/bin/python scripts/train_portfolio_ppo.py \
   --batched-env \
   --epoch-sampler \
   --env-workers 0 \
-  --bc-panels 0 \
+  --bc-panels 512 \
   --d-model 400 \
   --fee-scale 1.0 \
   --reward-mode hedged \
