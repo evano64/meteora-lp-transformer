@@ -50,8 +50,8 @@ Puis PPO fine-tune. Apres la premiere iteration :
 
 - Service : `meteora-portfolio-10m-v3.service`
 - Actif depuis 2026-12-05 04:53 CET
-- Rythme observe : ~20 s / iteration
-- ETA : ~16 h pour 2 896 iterations
+- Rythme observe : ~12–15 s / iteration apres warmup
+- ETA : ~10–12 h pour 2 896 iterations
 - Checkpoints : `best.pt`, `latest.pt`, `model.pt`
 - Log : `runs/portfolio_10m_v3_500gb_epoch/service.log`
 
