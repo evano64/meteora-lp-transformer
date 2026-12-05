@@ -35,6 +35,22 @@ Première validation PPO (iteration 25) : `val_net_t5 = +8,20 %`,
 `val_equity = 1,365`, 4,6 repositionnements et 1,8 switches par épisode.
 La politique ouvre donc toujours des positions et progresse.
 
+## Fin du training — 2026-12-05 04:10
+
+Le run est alle au bout des **2 896 iterations**.
+
+- `done.json` : termine
+- derniere validation (2896) : `NET_t5 +8,44 %`, equity 1,170, DD 3,76 %
+- **meilleur checkpoint : iteration 950**
+  - `val_net_t5 = +10,84 %`
+  - `val_equity = 1,202`
+  - `val_dd = 6,27 %`
+  - 49,2 % d'episodes positifs
+  - 5,9 repositionnements et 2,1 switches par episode
+
+Le service est **inactive** (le run est termine). Il est encore `enabled` et
+peut etre desactive pour eviter un demarrage inutile au prochain login.
+
 ## Reprise du 2026-12-04 23:37
 
 Le service a ete reactive et a repris `latest.pt` a l'iteration **690**.
@@ -63,23 +79,35 @@ bash scripts/start_portfolio_epoch.sh
 
 Le script reprend automatiquement `latest.pt`.
 
-## Test K=5 reel du best 525 (environnement corrige)
+## Test K=5 reel du best 950 (environnement corrige)
 
-| Source | Panels | Mean % | Median % | NET_t5 % | Positifs | DD |
-|---|---:|---:|---:|---:|---:|---:|
-| reserved70 | 24 | +59,68 | +31,42 | **+49,82** | 87,5 % | 5,1 % |
-| eval300 | 182 | +51,69 | +24,55 | **+38,71** | 72,5 % | 9,9 % |
+| Source | Panels | Mean % | Median % | NET_t5 % | Worst5 % | Positifs | DD |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| reserved70 | 24 | +66,28 | +31,94 | **+54,86** | -6,42 | 79,2 % | 6,0 % |
+| eval300 | 182 | +66,75 | +27,79 | **+49,28** | -8,24 | 76,9 % | 10,2 % |
 
-Comparaison avec l'ancien best 2800 v2, lui aussi reevalue avec `fee_lag=0` :
+Comparaison avec les checkpoints precedents, tous reevalues avec `fee_lag=0` :
 
 | Checkpoint | reserved70 NET_t5 | eval300 NET_t5 |
 |---|---:|---:|
 | v2 best 2800 | +26,28 % | +42,33 % |
-| v3 best 525 | **+49,82 %** | +38,71 % |
+| v3 best 525 | +49,82 % | +38,71 % |
+| **v3 best 950** | **+54,86 %** | **+49,28 %** |
 
-Le fine-tune v3 ameliore fortement le test strict (24 panels), mais le test
-eval300 est legerement inferieur. Le modele n'a tourne que 691 iterations ;
-il faut reprendre l'entrainement avant de conclure.
+Le best 950 est le meilleur des trois sur les deux jeux K=5.
+
+## Test per-pool large du best 950
+
+Le test per-pool K=1 sur 500 pools du 4 Go reste quasi nul :
+
+- mean : **+1,92 %**
+- median : 0,00 %
+- **NET_t5 : -0,06 %**
+- 14,2 % d'episodes positifs
+- DD 2,57 %
+
+Donc le modele reste un **selecteur K=5** : il gagne quand il peut choisir
+parmi 5 pools, mais n'a pas d'edge en K=1 pool isole.
 
 ## Suivi
 
@@ -87,13 +115,14 @@ il faut reprendre l'entrainement avant de conclure.
 - Log : `runs/portfolio_825k_v3_500gb_epoch/service.log`
 - Progression : `runs/portfolio_825k_v3_500gb_epoch/progress.json`
 - Checkpoints : `latest.pt`, `best.pt`, `model.pt`
-- Etat : **arrete et desactive** depuis 20:49.
-- Reprise : `systemctl --user enable --now meteora-portfolio-v3-epoch.service`.
-- Le service relance `start_portfolio_epoch.sh`, qui reprend `latest.pt`.
+- Etat : **termine** (`done.json`), service inactive.
+- Checkpoint a utiliser : `best.pt` (iteration 950).
+- Le service est encore `enabled` ; on peut le desactiver pour eviter un
+  demarrage inutile au prochain login.
 
 ## Prochaine étape
 
-1. Attendre la convergence / le meilleur `NET_t5` synthétique.
-2. Rejouer le test K=5 aligné corrigé (`scripts/eval_real_k5_aligned.py`).
-3. Rejouer le test per-pool large.
-4. Comparer au checkpoint v2 et décider si on scale.
+1. Attendre le test large all-real du best 950 (en cours).
+2. Completer le rapport K=5 / per-pool.
+3. Decider si on passe au live paper / scale, ou si on reprend un run v3 plus
+   long avec une selection de checkpoint sur le reel K=5.
