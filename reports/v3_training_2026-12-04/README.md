@@ -109,6 +109,27 @@ Le test per-pool K=1 sur 500 pools du 4 Go reste quasi nul :
 Donc le modele reste un **selecteur K=5** : il gagne quand il peut choisir
 parmi 5 pools, mais n'a pas d'edge en K=1 pool isole.
 
+## Test large all-real du best 950
+
+Sur **6 297 panels**, **1 781 fenetres**, 31 485 episodes (58 % du 4 Go) :
+
+| Agregation | Mean % | Median % | NET_t5 % | Positifs | DD |
+|---|---:|---:|---:|---:|---:|
+| Par panel | +36,45 | +2,46 | **+19,32** | 66,1 % | 5,7 % |
+| Par fenetre | +16,52 | +0,64 | **+8,63** | 61,3 % | — |
+
+Comparaison avec le v2 best 2800, meme test large et meme environnement corrige :
+
+| Checkpoint | Panel NET_t5 | Window NET_t5 |
+|---|---:|---:|
+| v2 best 2800 | +15,20 % | +6,69 % |
+| **v3 best 950** | **+19,32 %** | **+8,63 %** |
+
+Le gain v3 est reel mais modeste sur le large. Les mois sont tous positifs
+(panel-level) : +31,0 % (2024-11), +40,1 % (2024-12), +48,6 % (2025-01),
++25,6 % (2025-02), +21,9 % (2025-03). L'edge reste concentre sur les periodes
+actives et decroit apres janvier 2025.
+
 ## Suivi
 
 - Dashboard local : `http://127.0.0.1:8080`
