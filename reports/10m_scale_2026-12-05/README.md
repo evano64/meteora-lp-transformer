@@ -75,8 +75,28 @@ Comparaison avec le 825k best 950 :
 
 Le 10M fait nettement mieux en K=5, mais avec des rendements absolus tres
 eleves et un switch quasi nul sur le strict : il tient probablement des pools
-a tres haut fee/TVL. Il faut le test large all-real pour verifier que ce n'est
-pas un artefact de fenetres.
+a tres haut fee/TVL. Le test large all-real permet de verifier.
+
+## Test large all-real du 10M best 325
+
+- **6 297 panels**, **1 781 fenetres**, 31 485 episodes (58 % du 4 Go)
+
+| Agregation | Mean % | Median % | NET_t5 % | Positifs | DD |
+|---|---:|---:|---:|---:|---:|
+| Par panel | +71,22 | +1,11 | **+22,07** | 56,6 % | 2,7 % |
+| Par fenetre | +25,83 | +0,27 | **+9,78** | 52,2 % | — |
+
+Comparaison 825k best 950 vs 10M best 325, meme test large :
+
+| Checkpoint | Panel NET_t5 | Window NET_t5 |
+|---|---:|---:|
+| 825k best 950 | +19,32 % | +8,63 % |
+| **10M best 325** | **+22,07 %** | **+9,78 %** |
+
+Le 10M ameliore le large, mais modestement : **+9,78 % window-level** et une
+mediane de fenetre de seulement **+0,27 %**. Les gros chiffres strict/eval300
+viennent de fenetres particulierement favorables ; l'edge large reste faible
+et tres inegal.
 
 ## Test per-pool K=1 du 10M best 325
 
@@ -99,7 +119,7 @@ modele K=1.
 - Run termine (`done.json`)
 - Checkpoint a utiliser : `best.pt`, iteration 325
 - Log : `runs/portfolio_10m_v3_distill_epoch/service.log`
-- Test large all-real : en cours
+- Test large all-real : termine
 
 ## Risques
 
@@ -111,8 +131,10 @@ modele K=1.
 
 ## Prochaine etape
 
-1. Attendre le test large all-real du 10M best 325.
-2. Verifier si le gain K=5 tient hors des 24 fenetres strictes.
-3. Comparer 10M vs 825k best 950 sur le large et le per-pool.
-4. Decider du live paper / scale suivant, ou d'un nouveau run 10M moins
-   churny si le best 325 ne tient pas.
+1. Le 10M est meilleur que le 825k sur le large, mais l'edge window-level
+   reste faible (+9,78 %) et la mediane de fenetre est +0,27 %.
+2. Le per-pool K=1 reste nul (+0,11 %).
+3. Avant tout live/scale, il faut soit un dataset reel K=5 d'entrainement,
+   soit un meilleur filtrage des pools/periodes, soit un run 10M moins churny.
+4. Le 10M best 325 est le meilleur checkpoint K=5 connu, mais pas encore un
+   modele deployable.
