@@ -64,6 +64,8 @@ def parse_args():
     ap.add_argument("--bc-panels", type=int, default=512)
     ap.add_argument("--bc-epochs", type=int, default=8)
     ap.add_argument("--bc-lr", type=float, default=1e-3)
+    ap.add_argument("--bc-teacher", type=pathlib.Path, default=None,
+                    help="checkpoint enseignant pour distiller les actions BC")
     ap.add_argument("--bc-only", action="store_true")
     ap.add_argument("--init", type=pathlib.Path, default=None)
     ap.add_argument("--max-minutes", type=float, default=0.0)
@@ -130,6 +132,13 @@ def heuristic(cand, glob, fee_thr: float = 5e-5, vol_max: float = 0.12,
 
 
 def run_bc(model, ds, device, args, out):
+    teacher = None
+    if args.bc_teacher is not None and args.bc_teacher.exists():
+        tck = torch.load(args.bc_teacher, map_location="cpu", weights_only=False)
+        teacher = PortfolioPolicy(d=tck.get("config", {}).get("d", 548))
+        teacher.load_state_dict(tck["state_dict"])
+        teacher.to(device).eval()
+        print("BC teacher", args.bc_teacher, "iteration", tck.get("iteration"), flush=True)
     n = min(args.bc_panels, len(ds))
     idx = np.random.choice(len(ds), size=n, replace=False)
     panels = [ds[int(i)] for i in idx]
@@ -139,7 +148,17 @@ def run_bc(model, ds, device, args, out):
     cs, gs, ats, acs, aws, ass = [], [], [], [], [], []
     for t in range(T):
         cs.append(cand); gs.append(glob)
-        a = heuristic(cand, glob)
+        if teacher is not None:
+            with torch.no_grad():
+                (a_type, a_cand, a_w, a_s), _, _, _ = teacher.act(
+                    torch.from_numpy(cand).to(device),
+                    torch.from_numpy(glob).to(device),
+                    deterministic=True,
+                )
+            a = (a_type.cpu().numpy(), a_cand.cpu().numpy(),
+                 a_w.cpu().numpy(), a_s.cpu().numpy())
+        else:
+            a = heuristic(cand, glob)
         ats.append(a[0]); acs.append(a[1]); aws.append(a[2]); ass.append(a[3])
         cand, glob, _, done, _ = env.step(*a)
         if done.all():
