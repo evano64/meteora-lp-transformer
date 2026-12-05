@@ -129,12 +129,42 @@ modele K=1.
   l'exploration, sans refaire une distillation longue.
 - Le per-pool K=1 reste le point faible.
 
+## Epoch 2 — fine-tune depuis best 325
+
+L'epoch 1 a termine avec un best tot (iteration 325) puis une policy plus
+churny. Pour l'epoch 2, on repart du best 325 avec un learning rate plus bas :
+
+- run : `runs/portfolio_10m_v3_epoch2`
+- init : `runs/portfolio_10m_v3_distill_epoch/best.pt` (iteration 325)
+- 2 246 iterations (un epoch complet)
+- `lr=5e-5` (au lieu de 1e-4), `ent_coef=0.005`
+- pas de force-trade
+- service : `meteora-portfolio-10m-v3-epoch2.service`
+- val initiale : `+9,62 %` ; apres iteration 1 : `+9,53 %`
+- ETA : ~7 h
+
+Cette epoch doit repondre a la question : le best 325 peut-il encore
+progresser, ou l'epoch 1 avait-elle deja converge ?
+
+## Combien d'epochs ?
+
+Un epoch ici = 2 246 updates x 512 panels x 240 pas = **~276 millions de
+transitions**. Ce n'est pas un petit dataset RL.
+
+- Les LLM ne font generalement pas des dizaines d'epochs sur un corpus fixe ;
+  ils voient surtout beaucoup plus de tokens.
+- En RL on compte plutot les **transitions / updates** que les epochs.
+- 3 a 5 epochs sur ce dataset est un plafond raisonnable avant de changer les
+  donnees, le curriculum ou l'algorithme.
+- Des centaines d'epochs representeraient des semaines de calcul et un risque
+  d'overfit au simulateur, sans garantie d'edge reel.
+
 ## Prochaine etape
 
-1. Le 10M est meilleur que le 825k sur le large, mais l'edge window-level
-   reste faible (+9,78 %) et la mediane de fenetre est +0,27 %.
-2. Le per-pool K=1 reste nul (+0,11 %).
-3. Avant tout live/scale, il faut soit un dataset reel K=5 d'entrainement,
-   soit un meilleur filtrage des pools/periodes, soit un run 10M moins churny.
+1. Laisser l'epoch 2 tourner et voir si elle bat le best 325.
+2. Si oui, eventuellement une epoch 3 ; si non, changer les donnees/le
+   curriculum plutot que d'empiler les epochs.
+3. Le per-pool K=1 reste nul (+0,11 %) : il faut un vrai signal K=1 ou un
+   usage strictement K=5.
 4. Le 10M best 325 est le meilleur checkpoint K=5 connu, mais pas encore un
    modele deployable.
