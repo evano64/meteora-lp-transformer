@@ -43,14 +43,63 @@ Puis **un epoch complet de PPO** sur les 500 Go :
 - selection : `NET_t5` sur 128 panels de validation
 - pas de reel dans l'entrainement
 
+## Fin de l'epoch — 2026-12-05 12:21
+
+Le run a termine les **2 246 iterations** en ~6 h 55.
+
+- derniere validation (2246) : `NET_t5 +8,37 %`, equity 1,190,
+  11,7 repositionnements, 8,0 switches
+- **meilleur checkpoint : iteration 325**
+  - `val_net_t5 = +9,62 %`
+  - `val_equity = 1,840`
+  - DD 4,51 %
+  - 43,8 % d'episodes positifs
+  - 2,1 repositionnements, 0,4 switch
+
+Le best est tombe tot (iteration 325), puis la politique est devenue plus
+churny (8 switches en fin d'epoch) sans battre ce score.
+
+## Test K=5 reel du 10M best 325
+
+| Source | Panels | Mean % | Median % | NET_t5 % | Positifs | DD | Switches |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| reserved70 | 24 | +149,69 | +41,16 | **+85,50** | 87,5 % | 1,5 % | 0,5 |
+| eval300 | 182 | +158,52 | +17,53 | **+64,39** | 74,7 % | 4,7 % | 3,6 |
+
+Comparaison avec le 825k best 950 :
+
+| Checkpoint | reserved70 NET_t5 | eval300 NET_t5 |
+|---|---:|---:|
+| 825k best 950 | +54,86 % | +49,28 % |
+| **10M best 325** | **+85,50 %** | **+64,39 %** |
+
+Le 10M fait nettement mieux en K=5, mais avec des rendements absolus tres
+eleves et un switch quasi nul sur le strict : il tient probablement des pools
+a tres haut fee/TVL. Il faut le test large all-real pour verifier que ce n'est
+pas un artefact de fenetres.
+
+## Test per-pool K=1 du 10M best 325
+
+Sur 500 pools du 4 Go :
+
+- mean : **+3,73 %**
+- median : **0,00 %**
+- **NET_t5 : +0,11 %**
+- 9,2 % d'episodes positifs
+- DD 1,28 %
+- 0,7 repositionnement par episode
+
+Le per-pool reste quasi nul : le 10M est toujours un selecteur K=5, pas un
+modele K=1.
+
 ## Etat
 
-- Service : `meteora-portfolio-10m-v3-distill-epoch.service`
-- Actif depuis 2026-12-05 05:20 CET
-- Apres la premiere iteration : `val_net_t5 +7,51 %`, 5,9 repositionnements
-- Rythme : ~11–14 s / iteration
-- ETA : ~7 h pour l'epoch complet
+- Service : `meteora-portfolio-10m-v3-distill-epoch.service` — **inactive,
+  disabled**
+- Run termine (`done.json`)
+- Checkpoint a utiliser : `best.pt`, iteration 325
 - Log : `runs/portfolio_10m_v3_distill_epoch/service.log`
+- Test large all-real : en cours
 
 ## Risques
 
@@ -62,8 +111,8 @@ Puis **un epoch complet de PPO** sur les 500 Go :
 
 ## Prochaine etape
 
-1. Surveiller les validations 25 / 50 / 100.
-2. Attendre le meilleur checkpoint de l'epoch.
-3. Tester le 10M sur `reserved70`, `eval300`, all-real K=5.
-4. Tester en per-pool large.
-5. Comparer au 825k best 950 et decider du live paper / scale suivant.
+1. Attendre le test large all-real du 10M best 325.
+2. Verifier si le gain K=5 tient hors des 24 fenetres strictes.
+3. Comparer 10M vs 825k best 950 sur le large et le per-pool.
+4. Decider du live paper / scale suivant, ou d'un nouveau run 10M moins
+   churny si le best 325 ne tient pas.
