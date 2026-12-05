@@ -35,6 +35,13 @@ TVL_FLOOR_SOL = 50.0
 SYNTH_FEE_SCALE = 1.0
 TRADE_COST_BPS = 20.0
 TURNOVER_PENALTY = 0.01
+# Mode "hedged_robust" : reward hedgé relative (en fraction de l'equite de
+# depart du pas), compressee par log1p puis bornée. Voir `_robust_step_reward`.
+# Sans compression, 100 x 0.05 = 5 : un pas de +5 % d'equite vaudrait deja plus
+# que la borne. Le facteur 0.1 ramene ce pas a ~0.49, ce qui laisse de la marge
+# sous la borne pour distinguer un petit gain d'un gain enorme.
+ROBUST_REWARD_SCALE = 3.0
+ROBUST_REWARD_CLIP = 3.0
 
 
 def _safe(x, eps=1e-12):
@@ -48,6 +55,23 @@ def _unit_xy(pa, pb, p):
     if p >= pb:
         return 0.0, math.sqrt(pb) - math.sqrt(pa)
     return 1.0 / math.sqrt(p) - 1.0 / math.sqrt(pb), math.sqrt(p) - math.sqrt(pa)
+
+
+def _robust_step_reward(hedged: float, prev_equity: float, cost: float) -> float:
+    """Reward de pas du mode `hedged_robust`.
+
+    Le mode `hedged` renvoie 100 x delta_equite. Quand l'equite passe de 1 a 50
+    (pool a tres haut fee/TVL), un seul pas vaut plusieurs centaines et domine
+    l'avantage de tout le batch. Ici :
+    - le delta est exprime en fraction de l'equite de depart du pas ;
+    - il est compresse par log1p, puis borne a +/- ROBUST_REWARD_CLIP ;
+    - le cout immediat de l'action (frais, taxe, slippage) est ajoute de la
+      meme facon, pour garder la coherence "action payee tout de suite".
+    """
+    base = max(float(prev_equity), 1e-6)
+    r = ROBUST_REWARD_SCALE * math.log1p(max(float(hedged), -0.999 * base) / base)
+    c = ROBUST_REWARD_SCALE * math.log1p(max(float(cost), -0.999 * base) / base)
+    return float(np.clip(r + c, -ROBUST_REWARD_CLIP, ROBUST_REWARD_CLIP))
 
 
 class PanelDataset:
@@ -241,6 +265,12 @@ class PortfolioEnv:
                 hedged -= self.prev_tokens * (price - self.prev_price)
             reward = 100.0 * hedged + 100.0 * self.pending_action_cost
             self.hedged_total += reward
+        elif self.reward_mode == "hedged_robust":
+            hedged = self.equity - self.prev_equity
+            if self.prev_tokens:
+                hedged -= self.prev_tokens * (price - self.prev_price)
+            reward = _robust_step_reward(hedged, self.prev_equity, self.pending_action_cost)
+            self.hedged_total += reward
         else:
             reward = 100.0 * (self.equity / max(self.prev_equity, 1e-9) - 1.0)
             if self.pos is not None:
@@ -283,12 +313,18 @@ class PortfolioEnv:
                     hedged -= self.prev_tokens * (price_now - self.prev_price)
                 reward = 100.0 * hedged + 100.0 * self.pending_action_cost
                 self.hedged_total += reward
+            elif self.reward_mode == "hedged_robust":
+                hedged = self.equity - self.prev_equity
+                if self.prev_tokens:
+                    hedged -= self.prev_tokens * (price_now - self.prev_price)
+                reward = _robust_step_reward(hedged, self.prev_equity, self.pending_action_cost)
+                self.hedged_total += reward
             else:
                 reward = 100.0 * (self.equity / max(self.prev_equity, 1e-9) - 1.0)
             self.pending_action_cost = 0.0
             return self.observe(), float(reward), True, self.info()
         reward = self._update()
-        if self.reward_mode != "hedged" and int(a_type) != 0:
+        if self.reward_mode == "capital" and int(a_type) != 0:
             reward -= TURNOVER_PENALTY
         if self.pos is not None:
             self.reps += 1 if int(a_type) in (1, 2) else 0

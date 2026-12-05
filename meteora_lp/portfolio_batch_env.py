@@ -11,7 +11,10 @@ from collections import defaultdict
 
 import numpy as np
 
-from meteora_lp.portfolio_env import BARS, SIDES, TVL_FLOOR_SOL, WARMUP, WIDTHS
+from meteora_lp.portfolio_env import (
+    BARS, SIDES, TVL_FLOOR_SOL, WARMUP, WIDTHS,
+    ROBUST_REWARD_CLIP, ROBUST_REWARD_SCALE, _robust_step_reward,
+)
 
 
 def _xy_vec(pa, pb, p):
@@ -244,6 +247,14 @@ class BatchedPortfolioEnv:
             hedged -= np.where(self.prev_tokens > 0, self.prev_tokens * (price - self.prev_price), 0.0)
             reward = 100.0 * hedged + 100.0 * self.pending_action_cost
             self.hedged_total += reward
+        elif self.reward_mode == "hedged_robust":
+            hedged = self.equity - self.prev_equity
+            hedged -= np.where(self.prev_tokens > 0, self.prev_tokens * (price - self.prev_price), 0.0)
+            base = np.maximum(self.prev_equity, 1e-6)
+            r = ROBUST_REWARD_SCALE * np.log1p(np.maximum(hedged, -0.999 * base) / base)
+            c = ROBUST_REWARD_SCALE * np.log1p(np.maximum(self.pending_action_cost, -0.999 * base) / base)
+            reward = np.clip(r + c, -ROBUST_REWARD_CLIP, ROBUST_REWARD_CLIP)
+            self.hedged_total += reward
         else:
             reward = 100.0 * (self.equity / np.maximum(self.prev_equity, 1e-9) - 1.0)
             reward += np.where(m, np.where(inr, 0.002, -0.004), 0.0)
@@ -310,13 +321,21 @@ class BatchedPortfolioEnv:
                 hedged -= np.where(self.prev_tokens > 0, self.prev_tokens * (price_now - self.prev_price), 0.0)
                 reward = 100.0 * hedged + 100.0 * self.pending_action_cost
                 self.hedged_total += reward
+            elif self.reward_mode == "hedged_robust":
+                hedged = self.equity - self.prev_equity
+                hedged -= np.where(self.prev_tokens > 0, self.prev_tokens * (price_now - self.prev_price), 0.0)
+                base = np.maximum(self.prev_equity, 1e-6)
+                r = 100.0 * np.log1p(np.maximum(hedged, -0.999 * base) / base)
+                c = 100.0 * np.log1p(np.maximum(self.pending_action_cost, -0.999 * base) / base)
+                reward = np.clip(r + c, -ROBUST_REWARD_CLIP, ROBUST_REWARD_CLIP)
+                self.hedged_total += reward
             else:
                 reward = 100.0 * (self.equity / np.maximum(self.prev_equity, 1e-9) - 1.0)
             self.pending_action_cost[:] = 0.0
             return self.observe()[0], self.observe()[1], reward.astype(np.float32), np.ones(B, bool), self.info()
 
         reward = self._update()
-        if self.reward_mode != "hedged":
+        if self.reward_mode == "capital":
             reward = reward - np.where(a_type != 0, 0.01, 0.0)
         self.reps += (((a_type == 1) | (a_type == 2)) & self.has).astype(np.int64)
         cand_obs, glob_obs = self.observe()

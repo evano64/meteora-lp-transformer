@@ -53,10 +53,10 @@ def parse_args():
     ap.add_argument("--batched-env", action="store_true")
     ap.add_argument("--epoch-sampler", action="store_true")
     ap.add_argument("--train-eval-panels", type=int, default=0)
-    ap.add_argument("--select-metric", choices=("score", "net_t5"), default="score")
+    ap.add_argument("--select-metric", choices=("score", "net_t5", "robust"), default="score")
     ap.add_argument("--resume", type=pathlib.Path, default=None)
     ap.add_argument("--save-every", type=int, default=5)
-    ap.add_argument("--reward-mode", choices=("capital", "hedged"), default="capital")
+    ap.add_argument("--reward-mode", choices=("capital", "hedged", "hedged_robust"), default="capital")
     ap.add_argument("--reward-scale", type=float, default=1.0)
     ap.add_argument("--reward-clip", type=float, default=2.0)
     ap.add_argument("--ret-clip", type=float, default=20.0)
@@ -66,6 +66,8 @@ def parse_args():
     ap.add_argument("--bc-lr", type=float, default=1e-3)
     ap.add_argument("--bc-teacher", type=pathlib.Path, default=None,
                     help="checkpoint enseignant pour distiller les actions BC")
+    ap.add_argument("--force-trade-iterations", type=int, default=0,
+                    help="retire withdraw pendant les N premieres iterations")
     ap.add_argument("--bc-only", action="store_true")
     ap.add_argument("--init", type=pathlib.Path, default=None)
     ap.add_argument("--max-minutes", type=float, default=0.0)
@@ -249,6 +251,7 @@ def evaluate_policy(model, panels, device, horizon: int = 288, reward_mode: str 
         "dd_pct": float(dd_pct.mean()),
         "score": score,
         "net_t5_pct": net_t5,
+        "robust_pct": float(0.7 * net_t5 + 0.3 * np.median(ret)),
         "reps": float(np.mean([i["reps"] for i in infos])),
         "switches": float(np.mean([i["switches"] for i in infos])),
         "out_steps": float(np.mean([i["out_steps"] for i in infos])),
@@ -337,8 +340,8 @@ def main():
             last_val = {f"val_{k}": v.get(k) for k in
                         ("n","equity","median_equity","ret_pct","median_ret_pct",
                          "std_ret_pct","worst5_ret_pct","positive_pct","dd_pct",
-                         "score","reps","switches","out_steps","fees","hedged")}
-            key = "net_t5_pct" if args.select_metric == "net_t5" else "score"
+                         "score","net_t5_pct","robust_pct","reps","switches","out_steps","fees","hedged")}
+            key = {"net_t5": "net_t5_pct", "robust": "robust_pct"}.get(args.select_metric, "score")
             best_score = float(v.get(key) or -1e9)
         print("resume best_score", best_score, flush=True)
     elif val_panels is not None:
@@ -348,7 +351,7 @@ def main():
         torch.save({"state_dict": model.state_dict(),
                     "config": {"d": args.d_model, "params": model.param_count()},
                     "iteration": start_iter, "val": base}, out / "best.pt")
-        best_score = float(base["net_t5_pct"] if args.select_metric == "net_t5" else base["score"])
+        best_score = float(base[{"net_t5": "net_t5_pct", "robust": "robust_pct"}.get(args.select_metric, "score")])
         (out / "best.json").write_text(json.dumps(base, indent=1))
     if args.bc_only:
         (out / "done.json").write_text(json.dumps({"done": True, "bc_only": True,
@@ -358,6 +361,9 @@ def main():
     sampler = EpochSampler(len(ds_train), args.seed + 4242) if args.epoch_sampler else None
     env = None
     for it in range(start_iter + 1, args.iterations + 1):
+        model.allow_withdraw = not (
+            args.force_trade_iterations > 0 and it <= args.force_trade_iterations
+        )
         # snapshot pour restaurer si une update produit des poids non finis
         last_good = {k: v.detach().clone() for k, v in model.state_dict().items()}
         idx = sampler.next(args.batch) if sampler is not None else np.random.choice(
@@ -471,6 +477,8 @@ def main():
                     "mean_hedged": float(np.mean([i.get("hedged", 0.0) for i in infos])),
                     "policy_loss": total_loss / max(1, args.ppo_epochs * ((n + args.minibatch - 1) // args.minibatch))}
         if val_panels is not None and (it % args.val_every == 0 or it == 1 or it == args.iterations):
+            prev_withdraw = model.allow_withdraw
+            model.allow_withdraw = True
             val = evaluate_policy(model, val_panels, device, args.horizon, args.reward_mode)
             last_val = {f"val_{k}": v for k, v in val.items()}
             info.update(last_val)
@@ -481,7 +489,8 @@ def main():
                               "train_net_median_pct": tr_eval["median_ret_pct"],
                               "train_net_dd_pct": tr_eval["dd_pct"]}
                 info.update(last_train)
-            select_value = float(val["net_t5_pct"] if args.select_metric == "net_t5" else val["score"])
+            model.allow_withdraw = prev_withdraw
+            select_value = float(val[{"net_t5": "net_t5_pct", "robust": "robust_pct"}.get(args.select_metric, "score")])
             if select_value > best_score:
                 best_score = select_value
                 torch.save({"state_dict": model.state_dict(),

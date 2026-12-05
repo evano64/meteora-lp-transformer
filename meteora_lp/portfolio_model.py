@@ -33,6 +33,9 @@ class PortfolioPolicy(nn.Module):
         self.n_candidates_features = n_candidates_features
         self.n_global_features = n_global_features
         self.d = d
+        # Curriculum optionnel : retirer l'action withdraw pour forcer
+        # l'exploration des positions pendant les premieres iterations.
+        self.allow_withdraw = True
         self.cand = nn.Sequential(
             nn.Linear(n_candidates_features, d), nn.LayerNorm(d), nn.GELU(),
             nn.Linear(d, d), nn.LayerNorm(d), nn.GELU(),
@@ -48,8 +51,7 @@ class PortfolioPolicy(nn.Module):
         self.value_head = nn.Linear(d, 1)
         self.cand_head = nn.Linear(d, 1)
 
-    @staticmethod
-    def action_mask(glob: torch.Tensor) -> torch.Tensor:
+    def action_mask(self, glob: torch.Tensor) -> torch.Tensor:
         """Actions structurellement valides selon la position courante.
 
         - pas de position : open(1) ou withdraw(3) ;
@@ -65,7 +67,7 @@ class PortfolioPolicy(nn.Module):
         mask[:, 0] = has & inr   # keep seulement en range
         mask[:, 1] = True        # open si pas de position, reposition sinon
         mask[:, 2] = has         # switch seulement si une position existe
-        mask[:, 3] = True        # withdraw toujours possible
+        mask[:, 3] = self.allow_withdraw
         return mask
 
     def forward(self, cand: torch.Tensor, glob: torch.Tensor) -> PolicyOutput:
